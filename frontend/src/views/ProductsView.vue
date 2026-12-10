@@ -116,7 +116,7 @@
         <div v-if="activeFilter === 'excluded' && products.length > 0"
              class="mb-4 rounded-lg bg-orange-950/40 border border-orange-800/50 px-4 py-3 text-xs text-orange-300">
           These products are <strong class="text-orange-200">excluded from eBay and Reverb</strong>.
-          They still live in Shopify and Gearline — they just won't appear in your marketplace review queue.
+          They still live in Shopify and gearline — they just won't appear in your marketplace review queue.
           Select items and click "↩ Re-include" to restore them.
         </div>
 
@@ -349,7 +349,7 @@ function clearSelection() {
 async function quickExclude(product) {
   if (!confirm(
     `Exclude "${product.title}" from eBay and Reverb?\n\n` +
-    `The product stays in Shopify and Gearline exactly as-is. ` +
+    `The product stays in Shopify and gearline exactly as-is. ` +
     `Only marketplace listing creation is suppressed.`
   )) return
   try {

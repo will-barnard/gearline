@@ -224,7 +224,7 @@ export async function endListing(
     throw new RetryableMarketplaceError(
       `Reverb accepted the request to end listing ${listingId}, but it is still live. ` +
         'Reverb will not end a listing with an open offer or a pending order — ' +
-        'decline the offer or finish the order on Reverb. Gearline will keep retrying.',
+        'decline the offer or finish the order on Reverb. gearline will keep retrying.',
     );
   }
 

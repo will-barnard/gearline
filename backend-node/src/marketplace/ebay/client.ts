@@ -179,6 +179,29 @@ export async function bulkUpdatePriceQuantity(
   }
 }
 
+/**
+ * The offerIds eBay holds for a SKU on this marketplace (GET /offer?sku=).
+ * Empty when there are none — eBay answers 404 for a SKU with no offers.
+ */
+export async function getOfferIdsForSku(account: MarketplaceAccountRow, sku: string): Promise<string[]> {
+  try {
+    const response = await apiRequest<{ offers?: Array<{ offerId?: string; marketplaceId?: string }> }>({
+      marketplace: 'eBay',
+      method: 'GET',
+      url: url(`/sell/inventory/v1/offer?sku=${encodeURIComponent(sku)}`),
+      accessToken: bearer(account),
+    });
+
+    return (response.body?.offers ?? [])
+      .filter((o) => !o.marketplaceId || o.marketplaceId === MARKETPLACE_ID)
+      .map((o) => o.offerId)
+      .filter((id): id is string => typeof id === 'string' && id.trim() !== '');
+  } catch (err) {
+    if (isNotFound(err)) return [];
+    throw err;
+  }
+}
+
 /** Publishes an offer, making it live. Returns { listingId }. */
 export async function publishOffer(
   account: MarketplaceAccountRow,

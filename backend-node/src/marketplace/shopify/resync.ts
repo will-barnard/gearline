@@ -118,7 +118,7 @@ export async function resync(productId: string): Promise<ResyncResult> {
   }
 
   const account = await activeShopifyAccount();
-  if (!account) return fail('No active Shopify account is connected to Gearline.');
+  if (!account) return fail('No active Shopify account is connected to gearline.');
 
   let shopifyProduct: Record<string, unknown> | null;
 
@@ -161,7 +161,7 @@ export async function resync(productId: string): Promise<ResyncResult> {
         conflict: true,
         message:
           `Shopify has SKU "${shopifySku}" for "${product.title}", but that SKU is already ` +
-          `held by "${collider.title}" in Gearline. Use "Resync all SKUs from Shopify" to fix ` +
+          `held by "${collider.title}" in gearline. Use "Resync all SKUs from Shopify" to fix ` +
           'all swapped SKUs at once.',
         shopifySku,
         oldSku,

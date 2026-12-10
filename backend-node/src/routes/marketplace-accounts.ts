@@ -483,7 +483,7 @@ marketplaceAccountsRouter.post(
     });
 
     res.status(202).json({
-      message: 'Product sync started. Products will appear in Gearline as they are imported.',
+      message: 'Product sync started. Products will appear in gearline as they are imported.',
     });
   }),
 );
@@ -973,7 +973,7 @@ marketplaceAccountsRouter.delete(
         409,
         'Account has live listings',
         `${liveCount} listing(s) on this account are live or publishing. Delist them first, ` +
-          'or they would stay for sale with nothing in Gearline tracking them.',
+          'or they would stay for sale with nothing in gearline tracking them.',
       );
     }
 

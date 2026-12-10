@@ -51,7 +51,7 @@
       </svg>
       <span>
         Products are sorted alphabetically by SKU so related items group together — mismatches stand out.
-        Click any SKU to edit it inline. Changes are saved to Gearline immediately and will propagate to
+        Click any SKU to edit it inline. Changes are saved to gearline immediately and will propagate to
         marketplace listings on the next sync. SKUs come from Shopify; if you change them here, update
         Shopify too to avoid drift.
       </span>
@@ -438,7 +438,7 @@ async function syncFromShopify(product) {
 
 async function bulkResync() {
   if (!confirm(
-    'This will fetch all active products from Shopify and correct any mismatched SKUs in Gearline.\n\n' +
+    'This will fetch all active products from Shopify and correct any mismatched SKUs in gearline.\n\n' +
     'Swapped SKUs (where product A has B\'s SKU and vice-versa) are handled automatically.\n\n' +
     'Continue?'
   )) return

@@ -95,6 +95,63 @@ function getSku(listing: MarketplaceListingRow): string | null {
  */
 const OFFER_ALREADY_EXISTS = 25002;
 
+/** "The eBay listing associated with the inventory item … has an invalid quantity." */
+const INVALID_QUANTITY = 25004;
+
+/** True when eBay's error body carries this errorId. */
+function hasEbayErrorId(err: PermanentMarketplaceError, errorId: number): boolean {
+  if (!err.responseBody) return false;
+  try {
+    const errors = (JSON.parse(err.responseBody) as { errors?: unknown })?.errors;
+    return Array.isArray(errors) && errors.some((e) => (e as { errorId?: unknown })?.errorId === errorId);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * PUTs the inventory item, first restocking a sold-out offer if eBay refuses.
+ *
+ * eBay decrements the offer's availableQuantity on every sale. A special-order
+ * item sits at its special-order quantity in Gearline, but if the last sale
+ * landed after the post-sale quantity push, the live offer is left at 0 —
+ * "out of stock" on eBay while Gearline believes it is at 2. Every later
+ * inventory-item PUT then fails with 25004, because eBay re-validates the live
+ * listing against that 0 offer. A failed update marked the listing FAILED, and
+ * the review queue used to turn FAILED into "ready to publish" (CLAV-KNOB-WHT,
+ * Dec 2026).
+ *
+ * The fix is the same call syncInventory makes: set the item and offer
+ * quantities together, then retry the full PUT once. Only when the quantity
+ * being published is above 0 — a genuine 0 must still fail.
+ */
+async function putInventoryItem(
+  account: MarketplaceAccountRow,
+  sku: string,
+  body: Record<string, unknown>,
+  quantity: number,
+  knownOfferId: string | null,
+): Promise<void> {
+  try {
+    await client.createOrUpdateInventoryItem(account, sku, body);
+    return;
+  } catch (err) {
+    if (!(err instanceof PermanentMarketplaceError)) throw err;
+    if (quantity <= 0 || !hasEbayErrorId(err, INVALID_QUANTITY)) throw err;
+
+    const offerIds = knownOfferId ? [knownOfferId] : await client.getOfferIdsForSku(account, sku);
+    if (offerIds.length === 0) throw err;
+
+    log.warn({ sku, offerIds, quantity }, 'eBay offer is sold out (25004) — restocking it before the inventory update');
+
+    for (const offerId of offerIds) {
+      await client.bulkUpdatePriceQuantity(account, sku, offerId, quantity);
+    }
+
+    await client.createOrUpdateInventoryItem(account, sku, body);
+  }
+}
+
 /**
  * Digs the conflicting offerId out of an eBay error body.
  *
@@ -250,8 +307,9 @@ export const ebayConnector: MarketplaceConnector = {
     }
 
     try {
-      // Step 1 — inventory item
-      await client.createOrUpdateInventoryItem(current, sku, buildInventoryItemBody(product, request));
+      // Step 1 — inventory item. No offerId on hand here: a live listing whose
+      // Gearline record lost it is found by SKU if eBay refuses the quantity.
+      await putInventoryItem(current, sku, buildInventoryItemBody(product, request), request.quantity, null);
       log.info({ sku }, 'eBay inventory item created/updated');
 
       // Step 2 — offer
@@ -301,7 +359,13 @@ export const ebayConnector: MarketplaceConnector = {
 
     try {
       // Step 1 — full replace of the inventory item.
-      await client.createOrUpdateInventoryItem(current, sku, buildInventoryItemBody(product, request));
+      await putInventoryItem(
+        current,
+        sku,
+        buildInventoryItemBody(product, request),
+        request.quantity,
+        getOfferId(existingListing) ?? null,
+      );
       log.info({ sku }, 'eBay inventory item updated');
 
       // Step 2 — update the offer, or recreate it if the ID was lost.

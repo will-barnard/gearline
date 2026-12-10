@@ -391,7 +391,7 @@ export const gearExchangeConnector: MarketplaceConnector = {
       if (!current) {
         return publishFailure(
           `Gear Exchange listing ${gxId} no longer exists (deleted on Gear Exchange?). ` +
-            'Publish again from Gearline to create a new one.',
+            'Publish again from gearline to create a new one.',
         );
       }
 
@@ -482,7 +482,7 @@ export const gearExchangeConnector: MarketplaceConnector = {
 
       if (!current) {
         return inventoryFailure(
-          `Gear Exchange listing ${gxId} no longer exists. Publish again from Gearline to relist it.`,
+          `Gear Exchange listing ${gxId} no longer exists. Publish again from gearline to relist it.`,
         );
       }
 

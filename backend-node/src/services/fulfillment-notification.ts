@@ -62,7 +62,7 @@ export async function notifyMarketplace(details: FulfillmentDetails): Promise<No
   if (!order) {
     // Almost always a native Shopify sale that Gearline never mirrored.
     log.debug({ shopifyOrderId }, 'No Gearline order for this Shopify order — skipping');
-    return { outcome: 'SKIPPED', message: 'No Gearline order for this Shopify order' };
+    return { outcome: 'SKIPPED', message: 'No gearline order for this Shopify order' };
   }
 
   // Idempotency: Shopify redelivers, and a second notification would send the

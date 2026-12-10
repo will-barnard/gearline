@@ -411,7 +411,7 @@
                       </div>
                     </div>
                     <p class="text-xs text-gray-600">
-                      Gear Exchange sells one unit per listing. With more stock, Gearline lists the next unit
+                      Gear Exchange sells one unit per listing. With more stock, gearline lists the next unit
                       automatically after each sale.
                     </p>
                   </template>
@@ -721,7 +721,7 @@
                   </ul>
                 </li>
                 <li>Edit each product and fill in the dimensions in inches (longest side as length).</li>
-                <li>Save the product — Gearline will pick up the values on the next sync.</li>
+                <li>Save the product — gearline will pick up the values on the next sync.</li>
               </ol>
             </div>
           </div>
@@ -979,7 +979,7 @@
                       </div>
                     </div>
                     <p class="text-xs text-gray-600">
-                      Gear Exchange sells one unit per listing. With more stock, Gearline lists the next unit
+                      Gear Exchange sells one unit per listing. With more stock, gearline lists the next unit
                       automatically after each sale.
                     </p>
             </template>

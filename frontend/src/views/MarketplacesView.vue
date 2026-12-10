@@ -348,7 +348,7 @@
                   @click="pushPhotos(account)"
                   :disabled="pushingPhotos[account.marketplaceType]"
                   class="btn-secondary px-3 py-1.5 text-xs"
-                  title="Replace the photos on every live listing with the photos Gearline would publish today"
+                  title="Replace the photos on every live listing with the photos gearline would publish today"
                 >
                   {{ pushingPhotos[account.marketplaceType] ? 'Queuing…' : photoPushResult[account.marketplaceType] || 'Push Photos' }}
                 </button>
@@ -556,7 +556,7 @@
       <div class="card w-full max-w-md p-6">
         <h2 class="text-base font-semibold text-white mb-1">Excluded Tags</h2>
         <p class="text-xs text-gray-500 mb-4">
-          Products tagged with any of these Shopify tags will be imported into Gearline
+          Products tagged with any of these Shopify tags will be imported into gearline
           but will <strong class="text-gray-300">not</strong> appear in the marketplace
           review queue. Useful for in-store-only inventory, consignment items, or anything
           you never intend to list on Reverb or eBay.
@@ -1033,7 +1033,7 @@
           <a href="https://www.sweetwater.com/used/account/listings/api-settings" target="_blank" rel="noopener" class="text-brand-400 hover:underline">
             Sold Items → API Settings
           </a>. Give it the read and write permissions for listings and orders, plus
-          <span class="font-mono text-gray-300">write_user</span> if you want Gearline to register webhooks for you.
+          <span class="font-mono text-gray-300">write_user</span> if you want gearline to register webhooks for you.
         </p>
 
         <div class="space-y-4">
@@ -1105,7 +1105,7 @@
           <div class="col-span-2">
             <p class="text-xs font-medium text-gray-400 mb-1">Conditions</p>
             <p class="text-xs text-gray-600 mb-2">
-              How Gearline's conditions become Gear Exchange grades. Leave a row on Default to keep the built-in
+              How gearline's conditions become Gear Exchange grades. Leave a row on Default to keep the built-in
               choice. Gear Exchange's Mint means original packaging and protective film, so you may want items
               Reverb lists as Mint (like Open Box) to go out as Excellent here. A single listing can still
               override this on the product page.
@@ -1325,7 +1325,7 @@ async function pushPhotos(account) {
   const type = account.marketplaceType
   const name = { EBAY: 'eBay', REVERB: 'Reverb', GEAR_EXCHANGE: 'Gear Exchange' }[type] || type
   const ok = window.confirm(
-    `Replace the photos on every live ${name} listing with the photos Gearline would publish today?\n\n` +
+    `Replace the photos on every live ${name} listing with the photos gearline would publish today?\n\n` +
       `Photos added by hand on ${name} will be removed. Listings that already match are left alone.`,
   )
   if (!ok) return

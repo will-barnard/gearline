@@ -7,7 +7,7 @@
         <div class="flex h-8 w-8 items-center justify-center text-2xl leading-none">
           🎛️
         </div>
-        <span class="text-lg font-bold tracking-tight text-white">Gearline</span>
+        <span class="text-lg font-bold tracking-tight text-white">gearline</span>
       </div>
 
       <!-- Navigation -->

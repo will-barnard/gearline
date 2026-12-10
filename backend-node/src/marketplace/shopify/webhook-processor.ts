@@ -1323,6 +1323,7 @@ const REVIEW_STATUSES: ListingStatus[] = ['NEEDS_REVIEW', 'ON_HOLD'];
  *   SOLD                                          → leave alone, it is history
  *   already NEEDS_REVIEW or ON_HOLD               → toggle to match quantity
  *                                                    if it doesn't already
+ *   FAILED with an external ID                    → leave alone (see below)
  *   terminal (INACTIVE/DELISTED/FAILED)           → reset to the correct
  *                                                    review status and CLEAR
  *                                                    the stale external ID
@@ -1332,6 +1333,14 @@ const REVIEW_STATUSES: ListingStatus[] = ['NEEDS_REVIEW', 'ON_HOLD'];
  * Clearing external_listing_id on a terminal reset matters: the old marketplace
  * listing is gone, and keeping its ID would make a later publish try to update
  * a listing that no longer exists.
+ *
+ * A FAILED listing that still has an external ID is NOT gone: it was live and
+ * an update (or a dead-lettered delist) failed, so its marketplace listing may
+ * well still be up. Resetting it put an already-live item back in the "ready
+ * to publish" queue with its ID wiped — eBay CLAV-KNOB-WHT, Dec 2026, which
+ * reappeared after every Publish because each Shopify update reset it again.
+ * It stays FAILED, visible with its error, and Re-publish recovers it (the
+ * eBay connector adopts the existing offer).
  */
 export async function upsertReviewListings(product: ProductRow): Promise<void> {
   // channelQuantity, not quantity: a special-order product with no stock is
@@ -1403,6 +1412,10 @@ export async function upsertReviewListings(product: ProductRow): Promise<void> {
             ? 'Held listing — product out of stock'
             : 'Released listing from hold — product back in stock',
         );
+        continue;
+      }
+
+      if (existing.listing_status === 'FAILED' && existing.external_listing_id) {
         continue;
       }
 
