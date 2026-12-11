@@ -266,6 +266,12 @@ export interface ProductsTable {
    * services/special-order.ts channelQuantity().
    */
   special_order_quantity: ColumnType<number | null, number | null | undefined, number | null>;
+  /**
+   * V25. Units reserved by ACTIVE order holds (services/order-holds.ts) — an
+   * order that exists on a marketplace but is not paid yet. Marketplaces are
+   * offered stock minus this, via channelQuantity(). Never written by Shopify.
+   */
+  held_quantity: ColumnType<number, number | undefined, number>;
   /** V23. Shopify option values in option order; [] until the next webhook/resync. */
   variant_options: ColumnType<VariantOptionJson[], string | RawBuilder<string> | undefined, string | RawBuilder<string>>;
   /** V23. Shopify's 1-based variant position. */
@@ -416,6 +422,29 @@ export interface PricingProfilesTable {
   updated_at: GeneratedTimestamp;
 }
 
+export type OrderHoldStatus = 'ACTIVE' | 'CONVERTED' | 'RELEASED';
+
+export interface OrderHoldLineJson {
+  productId: string;
+  sku: string;
+  quantity: number;
+}
+
+/** V25. See migrations/V25__order_holds.sql. */
+export interface OrderHoldsTable {
+  id: GeneratedUuid;
+  marketplace_account_id: string;
+  marketplace_type: MarketplaceType;
+  external_order_id: string;
+  status: ColumnType<OrderHoldStatus, OrderHoldStatus | undefined, OrderHoldStatus>;
+  line_items: Json<OrderHoldLineJson[]>;
+  relist_listing_ids: Json<string[]>;
+  marketplace_status: string | null;
+  release_reason: string | null;
+  created_at: GeneratedTimestamp;
+  resolved_at: NullableTimestamp;
+}
+
 export interface Database {
   users: UsersTable;
   products: ProductsTable;
@@ -426,6 +455,7 @@ export interface Database {
   audit_events: AuditEventsTable;
   pricing_profiles: PricingProfilesTable;
   variant_groupings: VariantGroupingsTable;
+  order_holds: OrderHoldsTable;
 }
 
 // Convenience row aliases used throughout the service layer.
@@ -444,3 +474,4 @@ export type SyncJobRow = Selectable<SyncJobsTable>;
 export type AuditEventRow = Selectable<AuditEventsTable>;
 export type PricingProfileRow = Selectable<PricingProfilesTable>;
 export type VariantGroupingRow = Selectable<VariantGroupingsTable>;
+export type OrderHoldRow = Selectable<OrderHoldsTable>;

@@ -249,6 +249,15 @@ describe('groupedProduct', () => {
     expect(grouped.image_urls[0]).toBe(img('Large / Mark I / Black'));
   });
 
+  it('sums holds across colours, so an unpaid order on one colour reserves a unit of the listing', () => {
+    const rows = catalogue();
+    const members = rows.slice(0, 3).map((r, i) => ({ ...r, quantity: 1, held_quantity: i === 1 ? 1 : 0 }));
+    const grouped = groupedProduct(members[0]!, members, rows, grouping);
+
+    expect(grouped.held_quantity).toBe(1);
+    expect(channelQuantity(grouped)).toBe(2);
+  });
+
   it("uses the photos picked on the lead for the whole group", () => {
     const rows = catalogue();
     const lead = { ...rows[0]!, listing_image_urls: [GENERAL, img('Large / Mark I / Red')] };

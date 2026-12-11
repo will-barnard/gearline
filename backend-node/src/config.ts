@@ -176,6 +176,10 @@ export const config = {
     // How far back the Reverb poll re-checks for orders it has not imported yet
     // (an order can be paid days after it is created — see reverb/order-window.ts).
     reverbRescanDays: intEnv('REVERB_ORDER_RESCAN_DAYS', 14),
+    // How long an unpaid Reverb order (an accepted offer) may hold stock before
+    // the units go back on sale. Keep it below the rescan window, so a buyer who
+    // pays after the hold lapses is still imported (services/order-holds.ts).
+    reverbHoldMaxDays: intEnv('REVERB_HOLD_MAX_DAYS', 7),
   },
 } as const;
 

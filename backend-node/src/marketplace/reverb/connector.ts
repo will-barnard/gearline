@@ -34,11 +34,14 @@ import { toImportedOrder } from './order-mapper.js';
 import { enqueue } from '../../queue/sync-job-producer.js';
 import { PHOTO_SOURCES_KEY, reverbPhotos, syncListingPhotos } from './photo-sync.js';
 import {
+  AWAITING_PAYMENT_STATUSES,
   isBehindWatermark,
   isImportCandidate,
   isInRescanWindow,
+  RESCAN_IMPORTABLE_STATUSES,
   rescanWindowStartMs,
 } from './order-window.js';
+import { placeHold, reconcileActiveHolds } from '../../services/order-holds.js';
 import type { ReverbListingDto } from './types.js';
 
 const log = loggerFor('reverb-connector');
@@ -865,5 +868,56 @@ export const reverbConnector: MarketplaceConnector = {
     if (mapped) mapped.lineItems = await attachGearlineProducts(current, mapped.lineItems);
 
     return mapped;
+  },
+
+  /**
+   * Holds for accepted offers and other unpaid orders (services/order-holds.ts).
+   *
+   * 1. Scans the rescan window for orders awaiting payment and places a hold
+   *    for any not already held or imported.
+   * 2. Re-reads each ACTIVE hold's order and converts or releases it.
+   */
+  async reconcileHolds(account: MarketplaceAccountRow): Promise<void> {
+    const current = await ensureValidToken(account);
+    const windowStart = new Date(Date.now() - config.orderPolling.reverbRescanDays * 86_400_000);
+
+    const awaiting: string[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const batch = await client.getOrders(current, windowStart.toISOString(), page);
+      for (const dto of batch) {
+        const mapped = toImportedOrder(dto);
+        if (mapped && AWAITING_PAYMENT_STATUSES.has((mapped.marketplaceStatus ?? '').toLowerCase())) {
+          awaiting.push(mapped.externalOrderId);
+        }
+      }
+      if (batch.length < PER_PAGE) break;
+    }
+
+    for (const externalOrderId of awaiting) {
+      try {
+        const known = await db
+          .selectFrom('order_holds')
+          .select('id')
+          .where('marketplace_type', '=', 'REVERB')
+          .where('external_order_id', '=', externalOrderId)
+          .executeTakeFirst();
+        if (known) continue;
+
+        const full = await this.importOrder(current, externalOrderId);
+        if (full && full.lineItems.length > 0) await placeHold(current, full);
+      } catch (err) {
+        log.error({ err, externalOrderId }, 'Could not place hold for unpaid Reverb order — will retry next poll');
+      }
+    }
+
+    await reconcileActiveHolds(
+      current,
+      async (externalOrderId) => (await client.getOrder(current, externalOrderId))?.status ?? null,
+      {
+        paidStatuses: RESCAN_IMPORTABLE_STATUSES,
+        awaitingStatuses: AWAITING_PAYMENT_STATUSES,
+        maxDays: config.orderPolling.reverbHoldMaxDays,
+      },
+    );
   },
 };

@@ -221,6 +221,13 @@ export interface MarketplaceConnector {
     account: MarketplaceAccountRow,
     externalOrderId: string,
   ): Promise<ImportedOrder | null>;
+
+  /**
+   * Optional. Places holds for orders that exist but are not paid yet, and
+   * converts or releases existing holds (services/order-holds.ts). Called by
+   * the order poller after each import pass.
+   */
+  reconcileHolds?(account: MarketplaceAccountRow): Promise<void>;
 }
 
 /**

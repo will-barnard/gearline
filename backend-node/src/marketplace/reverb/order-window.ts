@@ -20,21 +20,39 @@ import type { ImportedOrder } from '../types.js';
 const DAY_MS = 86_400_000;
 
 /**
- * Statuses that mean money has cleared. Only these are imported when an order
- * turns up BEHIND the watermark.
+ * Statuses that mean money has cleared. Only these are imported, whenever the
+ * order turns up.
  *
- * Orders newer than the watermark keep the original behaviour (no status gate).
- * Behind the watermark we are scanning history, so we must not resurrect an
- * order that was cancelled or refunded, or is still waiting on payment or fraud
- * review — importing one deducts inventory and delists the item elsewhere.
- * `payment_pending` and `pending_review` are deliberately absent: they become
- * `paid` later and the next poll picks them up.
+ * This used to apply only to orders found BEHIND the watermark; newer orders
+ * were imported whatever their status. An accepted offer creates the order
+ * before the buyer pays, so it was imported unpaid: a Shopify order with no
+ * shipping address, and stock deducted for a sale that may never happen.
+ * Because imported orders are never re-fetched, the address never arrived
+ * either (order 27028649, Dec 2026).
+ *
+ * Waiting is safe: the rescan window above exists for exactly this, and picks
+ * the order up on the first poll after it is paid. Cancelled, refunded and
+ * fraud-review orders are never imported. `payment_pending` and
+ * `pending_review` are deliberately absent: they become `paid` later.
  */
 export const RESCAN_IMPORTABLE_STATUSES: ReadonlySet<string> = new Set([
   'paid',
   'shipped',
   'picked_up',
   'received',
+]);
+
+/**
+ * Statuses of an order that exists but is not paid yet — an accepted offer
+ * waiting on the buyer, a payment still clearing, or one under Reverb's review.
+ * These are not imported; they place a hold (services/order-holds.ts) so the
+ * item cannot sell elsewhere in the meantime.
+ */
+export const AWAITING_PAYMENT_STATUSES: ReadonlySet<string> = new Set([
+  'unpaid',
+  'payment_pending',
+  'partially_paid',
+  'pending_review',
 ]);
 
 /** Start of the scan window: the watermark, or the rescan horizon if that is older. */
@@ -60,19 +78,19 @@ export function isInRescanWindow(order: ImportedOrder, windowStartMs: number): b
 /**
  * Should this order be considered for import (before the already-imported check)?
  *
- *  - newer than the watermark, or undated: yes, as before
- *  - older than the watermark but inside the rescan window: only if paid
- *  - older than the window: no
+ *  - not paid yet (or cancelled, refunded, under review): no — a later poll
+ *    finds it once paid, through the rescan window
+ *  - older than the rescan window: no
+ *  - otherwise (newer than the watermark, inside the window, or undated): yes
  */
 export function isImportCandidate(
   order: ImportedOrder,
-  sinceMs: number,
+  _sinceMs: number, // the watermark no longer affects this; kept for the caller
   windowStartMs: number,
 ): boolean {
+  if (!RESCAN_IMPORTABLE_STATUSES.has((order.marketplaceStatus ?? '').toLowerCase())) return false;
   const t = createdAtMs(order);
-  if (t === null || t >= sinceMs) return true;
-  if (t < windowStartMs) return false;
-  return RESCAN_IMPORTABLE_STATUSES.has((order.marketplaceStatus ?? '').toLowerCase());
+  return t === null || t >= windowStartMs;
 }
 
 /** True when the order was found behind the watermark — i.e. it was paid late. */

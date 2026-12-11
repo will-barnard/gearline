@@ -6,6 +6,7 @@ import type { ImportedOrder } from '../marketplace/types.js';
 import { pushToShopify } from '../marketplace/shopify/order-push.js';
 import { handleOrderImported } from './inventory-consistency.js';
 import * as audit from './audit.js';
+import { convertHold } from './order-holds.js';
 
 const log = loggerFor('order-import');
 
@@ -134,6 +135,14 @@ export async function importOrder(
   );
 
   // ── 3. Inventory deduction ────────────────────────────────────────────────
+  // An order that was held while unpaid stops reserving first, so the sale
+  // deduction below is the only thing taking the unit (order-holds.ts).
+  try {
+    await convertHold(account.marketplace_type, importedOrder.externalOrderId);
+  } catch (err) {
+    log.error({ err, externalOrderId: importedOrder.externalOrderId }, 'Could not convert order hold');
+  }
+
   try {
     await handleOrderImported(importedOrder, account);
   } catch (err) {

@@ -39,8 +39,15 @@ describe('Reverb order window', () => {
     expect(rescanWindowStartMs(oldSince, NOW, 14)).toBe(oldSince);
   });
 
-  it('imports an order newer than the watermark regardless of status (unchanged behaviour)', () => {
-    expect(isImportCandidate(order('2026-09-29T23:30:00Z', 'unpaid'), SINCE, WINDOW)).toBe(true);
+  it.each(['unpaid', 'payment_pending', 'pending_review', 'cancelled', null])(
+    'does not import a NEW order with status %s — an accepted offer waits until paid',
+    (status) => {
+      expect(isImportCandidate(order('2026-09-29T23:30:00Z', status), SINCE, WINDOW)).toBe(false);
+    },
+  );
+
+  it('imports a new paid order', () => {
+    expect(isImportCandidate(order('2026-09-29T23:30:00Z', 'paid'), SINCE, WINDOW)).toBe(true);
   });
 
   it('imports a paid order created BEFORE the watermark (accepted offer paid ~20h later)', () => {
@@ -67,8 +74,9 @@ describe('Reverb order window', () => {
     expect(isImportCandidate(order('2026-09-01T00:00:00Z', 'paid'), SINCE, WINDOW)).toBe(false);
   });
 
-  it('keeps undated orders, to fail safe', () => {
+  it('keeps undated paid orders, to fail safe', () => {
     expect(isImportCandidate(order(null, 'paid'), SINCE, WINDOW)).toBe(true);
+    expect(isImportCandidate(order(null, 'unpaid'), SINCE, WINDOW)).toBe(false);
     expect(isInRescanWindow(order(null, null), WINDOW)).toBe(true);
   });
 

@@ -91,8 +91,9 @@ export function isSpecialOrder(product: Pick<ProductRow, 'special_order_quantity
 
 /** How many a customer can buy on a marketplace. See the file comment. */
 export function channelQuantity(
-  product: Pick<ProductRow, 'quantity' | 'special_order_quantity'>,
+  product: Pick<ProductRow, 'quantity' | 'special_order_quantity'> & { held_quantity?: number | null },
 ): number {
-  if (product.quantity > 0) return product.quantity;
-  return product.special_order_quantity ?? 0;
+  const base = product.quantity > 0 ? product.quantity : (product.special_order_quantity ?? 0);
+  // Units reserved for an order that is not paid yet (services/order-holds.ts).
+  return Math.max(0, base - (product.held_quantity ?? 0));
 }

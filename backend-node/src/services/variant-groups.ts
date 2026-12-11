@@ -361,6 +361,8 @@ export function groupedProduct(
     // Real stock across every colour. A special-order group with none in stock
     // lists at the special-order quantity, exactly as a single variant would.
     quantity: all.reduce((sum, m) => sum + Math.max(0, m.quantity), 0),
+    // Holds on any colour reserve units of the group's one listing.
+    held_quantity: all.reduce((sum, m) => sum + Math.max(0, m.held_quantity ?? 0), 0),
     special_order_quantity: lead.special_order_quantity ?? (specials.length > 0 ? Math.max(...specials) : null),
   };
 }

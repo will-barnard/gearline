@@ -76,7 +76,7 @@ type Trx = Transaction<Database>;
  */
 export async function propagateInventoryChange(
   productId: string,
-  newQuantity: number,
+  newQuantity: number | null,
 ): Promise<void> {
   for (let attempt = 1; attempt <= MAX_LOCK_ATTEMPTS; attempt++) {
     try {
@@ -92,7 +92,18 @@ export async function propagateInventoryChange(
   }
 }
 
-async function attemptPropagate(productId: string, newQuantity: number): Promise<void> {
+/**
+ * Re-propagates the product at its CURRENT stock. For changes that move what
+ * marketplaces are offered without changing stock — an order hold placed or
+ * released (order-holds.ts). Reading the quantity inside the transaction means
+ * a Shopify webhook landing at the same moment is never overwritten.
+ */
+export async function propagateCurrentQuantity(productId: string): Promise<void> {
+  await propagateInventoryChange(productId, null);
+}
+
+/** newQuantity null = keep the stored quantity (see propagateCurrentQuantity). */
+async function attemptPropagate(productId: string, newQuantityOrKeep: number | null): Promise<void> {
   await db.transaction().execute(async (trx) => {
     const product = await trx
       .selectFrom('products')
@@ -104,6 +115,8 @@ async function attemptPropagate(productId: string, newQuantity: number): Promise
       log.warn({ productId }, 'Product not found — skipping inventory propagation');
       return;
     }
+
+    const newQuantity = newQuantityOrKeep ?? product.quantity;
 
     const updated = await trx
       .updateTable('products')
@@ -251,6 +264,14 @@ async function fanOutInventoryJobs(trx: Trx, product: ProductRow, target: Listin
   const version = product.version ?? '0';
 
   /**
+   * A listing on the marketplace that holds an unpaid order for this item is
+   * left alone: that marketplace has the item reserved for its buyer already,
+   * and Reverb refuses to end a listing with a pending order — a delist would
+   * only fail and retry until it dead-lettered. See order-holds.ts.
+   */
+  const heldBy = await accountsHoldingStock(trx, target);
+
+  /**
    * Keys embed the CHANGED row's version. For a group, several rows feed one
    * listing, and two colours can sit at the same version number — so the
    * changed row's id goes in too, or one colour's sell-out would be
@@ -268,6 +289,14 @@ async function fanOutInventoryJobs(trx: Trx, product: ProductRow, target: Listin
   for (const listing of activeListings) {
     if (listing.marketplace_type === 'SHOPIFY') {
       log.debug({ listingId: listing.id }, 'Skipping Shopify listing (managed via webhook path)');
+      continue;
+    }
+
+    if (heldBy.has(listing.marketplace_account_id)) {
+      log.info(
+        { listingId: listing.id, marketplace: listing.marketplace_type, sku: product.sku },
+        'Skipping listing — its marketplace holds an unpaid order for this item',
+      );
       continue;
     }
 
@@ -304,6 +333,31 @@ async function fanOutInventoryJobs(trx: Trx, product: ProductRow, target: Listin
       );
     }
   }
+}
+
+/** Accounts with an ACTIVE order hold on any row this listing target covers. */
+async function accountsHoldingStock(trx: Trx, target: ListingTarget): Promise<Set<string>> {
+  const rowIds = [target.productId];
+
+  if (target.grouped) {
+    const members = await trx
+      .selectFrom('products')
+      .select('id')
+      .where('variant_group_lead_id', '=', target.productId)
+      .execute();
+    for (const m of members) if (m.id !== target.productId) rowIds.push(m.id);
+  }
+
+  const holds = await trx
+    .selectFrom('order_holds')
+    .select('marketplace_account_id')
+    .where('status', '=', 'ACTIVE')
+    .where(
+      sql<boolean>`exists (select 1 from jsonb_array_elements(line_items) e where e->>'productId' in (${sql.join(rowIds)}))`,
+    )
+    .execute();
+
+  return new Set(holds.map((h) => h.marketplace_account_id));
 }
 
 /**

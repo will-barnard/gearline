@@ -111,6 +111,7 @@ async function pollAccount(account: MarketplaceAccountRow): Promise<void> {
 
     if (orders.length === 0) {
       log.debug({ type, accountId: account.id }, 'No new orders');
+      await reconcileHolds(connector, account);
       await updateLastSyncAt(account.id);
       return;
     }
@@ -148,6 +149,10 @@ async function pollAccount(account: MarketplaceAccountRow): Promise<void> {
      * someone intervenes. That is noisy by design — a stuck order should be
      * visible, not silently dropped.
      */
+    // After the imports, so an order paid since the last poll converts its
+    // hold there rather than being released here.
+    await reconcileHolds(connector, account);
+
     if (failed > 0) {
       log.warn(
         { failed, type, accountId: account.id },
@@ -160,6 +165,23 @@ async function pollAccount(account: MarketplaceAccountRow): Promise<void> {
   } catch (err) {
     // No lastSyncAt update on failure — the next poll re-attempts the same window.
     log.error({ err, type, accountId: account.id }, 'Order polling failed for account');
+  }
+}
+
+/**
+ * Places, converts and releases holds for unpaid orders (order-holds.ts), on
+ * marketplaces that support it. Never fails the poll: a hold problem must not
+ * stop paid orders being imported or the watermark advancing.
+ */
+async function reconcileHolds(
+  connector: ReturnType<typeof getConnector>,
+  account: MarketplaceAccountRow,
+): Promise<void> {
+  if (!connector.reconcileHolds) return;
+  try {
+    await connector.reconcileHolds(account);
+  } catch (err) {
+    log.error({ err, type: account.marketplace_type, accountId: account.id }, 'Order hold reconciliation failed');
   }
 }
 
