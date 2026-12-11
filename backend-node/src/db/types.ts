@@ -272,6 +272,8 @@ export interface ProductsTable {
    * offered stock minus this, via channelQuantity(). Never written by Shopify.
    */
   held_quantity: ColumnType<number, number | undefined, number>;
+  /** V26. The Shopify product's own title; `title` may be only the variant. */
+  shopify_product_title: ColumnType<string | null, string | null | undefined, string | null>;
   /** V23. Shopify option values in option order; [] until the next webhook/resync. */
   variant_options: ColumnType<VariantOptionJson[], string | RawBuilder<string> | undefined, string | RawBuilder<string>>;
   /** V23. Shopify's 1-based variant position. */

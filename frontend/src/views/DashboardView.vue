@@ -15,15 +15,14 @@
             <!-- amber dot -->
             <span class="inline-flex h-2.5 w-2.5 rounded-full bg-amber-400 animate-pulse"></span>
             <h2 class="text-sm font-semibold text-amber-300">
-              Ready to Publish
+              Ready for Review
               <span class="ml-2 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-400">
                 {{ stats.pendingReviewListings }}
               </span>
             </h2>
           </div>
           <p class="text-xs text-gray-500">
-            One row per product. Expand a row to see each marketplace, or publish to all of
-            its ready channels at once.
+            One row per product. Review opens its listings, where you check each marketplace and publish.
           </p>
         </div>
 
@@ -48,8 +47,7 @@
                 v-for="g in reviewGroups"
                 :key="g.productId"
                 :group="g"
-                @publish="publishListings"
-                @archive="dismissListing"
+                review-only
               />
             </tbody>
           </table>
@@ -73,17 +71,17 @@
 
       <!-- ── Stats grid ──────────────────────────────────────────────────── -->
       <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Active Listings"   :value="stats.activeListings"        color="green"  :loading="loading" />
-        <StatCard label="Pending Review"    :value="stats.pendingReviewListings"  color="amber"  :loading="loading" />
-        <StatCard label="Failed Listings"   :value="stats.failedListings"         color="red"    :loading="loading" />
-        <StatCard label="Total Orders"      :value="stats.totalOrders"            color="blue"   :loading="loading" />
+        <StatCard label="Active Listings"   :value="stats.activeListings"        color="green"  :loading="loading" to="/listings?status=ACTIVE" />
+        <StatCard label="Pending Review"    :value="stats.pendingReviewListings"  color="amber"  :loading="loading" to="/listings?status=NEEDS_REVIEW" />
+        <StatCard label="Failed Listings"   :value="stats.failedListings"         color="red"    :loading="loading" to="/listings?status=FAILED" />
+        <StatCard label="Total Orders"      :value="stats.totalOrders"            color="blue"   :loading="loading" to="/orders" />
       </div>
 
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-4">
-        <StatCard label="Total Products"    :value="stats.totalProducts"          color="gray"   :loading="loading" />
-        <StatCard label="On Hold (0 qty)"   :value="stats.onHoldListings"         color="gray"   :loading="loading" />
-        <StatCard label="In-Progress Jobs"  :value="stats.inProgressSyncJobs"     color="blue"   :loading="loading" />
-        <StatCard label="Connected Accounts":value="stats.connectedAccounts"      color="green"  :loading="loading" />
+        <StatCard label="Total Products"    :value="stats.totalProducts"          color="gray"   :loading="loading" to="/products" />
+        <StatCard label="On Hold (0 qty)"   :value="stats.onHoldListings"         color="gray"   :loading="loading" to="/listings?status=ON_HOLD" />
+        <StatCard label="In-Progress Jobs"  :value="stats.inProgressSyncJobs"     color="blue"   :loading="loading" to="/sync?status=IN_PROGRESS" />
+        <StatCard label="Connected Accounts":value="stats.connectedAccounts"      color="green"  :loading="loading" to="/marketplaces" />
       </div>
 
       <!-- ── Health indicators ───────────────────────────────────────────── -->
@@ -137,6 +135,7 @@ import StatCard from '@/components/dashboard/StatCard.vue'
 import HealthRow from '@/components/dashboard/HealthRow.vue'
 import ProductListingGroup from '@/components/listings/ProductListingGroup.vue'
 import { groupByProduct } from '@/lib/groupListings'
+import { errorMessage, notify } from '@/lib/feedback'
 
 const stats = ref({
   totalProducts: 0, activeListings: 0, failedListings: 0, pendingReviewListings: 0,
@@ -155,7 +154,6 @@ const reviewListings = ref([])
 const reviewGroups = computed(() => groupByProduct(reviewListings.value))
 const reviewLoading = ref(false)
 const reviewTotal = ref(0)   // total NEEDS_REVIEW count from stats
-const publishing = ref({})
 
 async function loadStats() {
   loading.value = true
@@ -169,7 +167,7 @@ async function loadStats() {
       loadReviewQueue()
     }
   } catch (e) {
-    console.error('Failed to load dashboard stats', e)
+    notify.error(errorMessage(e, 'Could not load dashboard stats.'))
   } finally {
     loading.value = false
   }
@@ -181,42 +179,9 @@ async function loadReviewQueue() {
     const res = await api.get('/listings', { params: { status: 'NEEDS_REVIEW', page: 0, size: 200 } })
     reviewListings.value = res.data.content
   } catch (e) {
-    console.error('Failed to load review queue', e)
+    notify.error(errorMessage(e, 'Could not load the review queue.'))
   } finally {
     reviewLoading.value = false
-  }
-}
-
-/**
- * Publishes every ready channel for one product in a single click.
- *
- * Each id still becomes its own job — the API is per listing — but the operator
- * makes one decision per product rather than one per channel.
- */
-async function publishListings(ids) {
-  for (const id of ids) publishing.value[id] = true
-  try {
-    await Promise.all(ids.map((id) => api.post(`/listings/${id}/publish`)))
-    // Optimistically drop them from the queue and decrement the counter.
-    reviewListings.value = reviewListings.value.filter(l => !ids.includes(l.id))
-    stats.value.pendingReviewListings = Math.max(0, stats.value.pendingReviewListings - ids.length)
-  } catch (e) {
-    console.error('Publish failed', e)
-  } finally {
-    for (const id of ids) delete publishing.value[id]
-  }
-}
-
-async function dismissListing(id) {
-  publishing.value[id] = true
-  try {
-    await api.delete(`/listings/${id}`)
-    reviewListings.value = reviewListings.value.filter(l => l.id !== id)
-    stats.value.pendingReviewListings = Math.max(0, stats.value.pendingReviewListings - 1)
-  } catch (e) {
-    console.error('Dismiss failed', e)
-  } finally {
-    delete publishing.value[id]
   }
 }
 

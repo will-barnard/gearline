@@ -198,8 +198,16 @@ export function map(raw: Json | null): ImportedOrder | null {
       }
     }
 
+    // For order-status.ts: "cancelled", else eBay's fulfilment status
+    // (NOT_STARTED / IN_PROGRESS / FULFILLED), lower-cased.
+    const cancelState = asString(asObject(raw['cancelStatus'])?.['cancelState']);
+    const fulfillment = asString(raw['orderFulfillmentStatus']);
+    const marketplaceStatus =
+      cancelState === 'CANCELED' ? 'cancelled' : fulfillment ? fulfillment.toLowerCase() : null;
+
     return {
       externalOrderId: orderId,
+      marketplaceStatus,
       marketplaceOrderUrl: `https://www.ebay.com/order/${orderId}`,
       lineItems,
       subtotal,

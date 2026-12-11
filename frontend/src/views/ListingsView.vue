@@ -13,7 +13,7 @@
       </div>
       <select v-model="statusFilter" class="input w-44 py-1.5 text-xs">
         <option value="">All statuses</option>
-        <option v-for="s in statuses" :key="s" :value="s">{{ s }}</option>
+        <option v-for="s in statuses" :key="s" :value="s">{{ humanize(s) }}</option>
       </select>
     </header>
 
@@ -39,7 +39,6 @@
               v-for="g in groups"
               :key="g.productId"
               :group="g"
-              @publish="publishListings"
               @delist="delistListing"
               @archive="dismissListing"
             />
@@ -57,7 +56,10 @@
 
 <script setup>
 import { computed, ref, watch, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import api from '@/lib/api'
+import { humanize, marketplaceName, productName } from '@/lib/display'
+import { confirmDialog, errorMessage, notify } from '@/lib/feedback'
 import { isTransientStatus, pollUntilSettled } from '@/lib/listingStatus'
 import { groupByProduct } from '@/lib/groupListings'
 import ProductListingGroup from '@/components/listings/ProductListingGroup.vue'
@@ -70,7 +72,11 @@ const listings = ref([])
  */
 const groups = computed(() => groupByProduct(listings.value))
 const loading = ref(true)
-const statusFilter = ref('')
+const route = useRoute()
+const router = useRouter()
+// Filter lives in the URL, so dashboard cards can link straight to it and a
+// refresh keeps it.
+const statusFilter = ref(typeof route.query.status === 'string' ? route.query.status : '')
 const statuses = ['PENDING','PUBLISHING','ACTIVE','INACTIVE','SOLD','DELISTED','FAILED','NEEDS_REVIEW','ON_HOLD']
 const needsReviewCount = ref(0)
 
@@ -83,6 +89,8 @@ async function load() {
     if (!statusFilter.value) {
       needsReviewCount.value = res.data.content.filter(l => l.listingStatus === 'NEEDS_REVIEW').length
     }
+  } catch (e) {
+    notify.error(errorMessage(e, 'Could not load listings.'))
   } finally { loading.value = false }
 }
 
@@ -92,32 +100,64 @@ function stillWorking(ids) {
 }
 
 /**
- * Publish and delist return 202 — the worker picks the job up afterwards. Poll
- * until every listing acted on settles, so the outcome (ACTIVE, or FAILED with
- * a reason) appears on its own instead of on the next manual refresh.
- *
- * Takes a LIST because the collapsed row publishes a product to every channel
- * that is ready in one click.
+ * Delist returns 202 — the worker picks the job up afterwards. Poll until the
+ * listing settles, so the outcome appears on its own instead of on the next
+ * manual refresh. (Publishing is not offered on this page: listings are
+ * reviewed and published from their product page.)
  */
 async function runListingJobs(ids, action) {
-  await Promise.all(ids.map((id) => api.post(`/listings/${id}/${action}`)))
+  try {
+    await Promise.all(ids.map((id) => api.post(`/listings/${id}/${action}`)))
+  } catch (e) {
+    notify.error(errorMessage(e, `Could not start the ${action}.`))
+    return
+  }
   await load()
-  await pollUntilSettled(load, () => stillWorking(ids))
-}
+  const settled = await pollUntilSettled(load, () => stillWorking(ids))
 
-async function publishListings(ids) {
-  await runListingJobs(ids, 'publish')
+  const mine = listings.value.filter((l) => ids.includes(l.id))
+  for (const l of mine.filter((x) => x.listingStatus === 'FAILED')) {
+    notify.error(`${marketplaceName(l.marketplaceType)} rejected ${productName(l.productTitle, l.productParentTitle)} — see the error on its row.`)
+  }
+  const done = mine.filter((x) => x.listingStatus === 'DELISTED')
+  if (done.length > 0) {
+    notify.success(`Delisted from ${done.map((l) => marketplaceName(l.marketplaceType)).join(', ')}`)
+  }
+  if (!settled) notify.info('Still working — refresh in a moment to see the result.')
 }
 
 async function delistListing(id) {
+  const l = listings.value.find((x) => x.id === id)
+  if (!(await confirmDialog({
+    title: `Delist from ${marketplaceName(l?.marketplaceType)}?`,
+    message: 'The listing comes down on the marketplace. You can publish it again later.',
+    confirmLabel: 'Delist',
+    danger: true,
+  }))) return
   await runListingJobs([id], 'delist')
 }
 
 async function dismissListing(id) {
-  await api.delete(`/listings/${id}`)
-  load()
+  if (!(await confirmDialog({
+    title: 'Remove this listing from gearline?',
+    message: 'It will not be published. You can add it again from the product page.',
+    confirmLabel: 'Remove',
+  }))) return
+  try {
+    await api.delete(`/listings/${id}`)
+    load()
+  } catch (e) {
+    notify.error(errorMessage(e, 'Could not remove the listing.'))
+  }
 }
 
-watch(statusFilter, load)
+watch(statusFilter, (value) => {
+  router.replace({ query: { ...route.query, status: value || undefined } })
+  load()
+})
+watch(() => route.query.status, (value) => {
+  const next = typeof value === 'string' ? value : ''
+  if (next !== statusFilter.value) statusFilter.value = next
+})
 onMounted(load)
 </script>

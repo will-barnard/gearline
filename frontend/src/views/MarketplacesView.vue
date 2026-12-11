@@ -2,19 +2,34 @@
   <div class="flex flex-col h-full">
     <header class="flex h-16 flex-shrink-0 items-center justify-between border-b border-gray-800 px-6">
       <h1 class="text-lg font-semibold text-white">Marketplace Accounts</h1>
-      <div class="flex items-center gap-2">
-        <button @click="showConnectModal = 'shopify'" class="btn-primary px-3 py-1.5 text-sm">
-          + Connect Shopify
+      <!-- One menu instead of four buttons: every marketplace is usually connected
+           already, so connecting is the rare action, not the headline. -->
+      <div class="relative" ref="connectMenuEl">
+        <button
+          @click="connectMenuOpen = !connectMenuOpen"
+          class="btn-secondary px-3 py-1.5 text-sm"
+          :aria-expanded="connectMenuOpen"
+          aria-haspopup="menu"
+        >
+          + Connect account
+          <span class="text-xs text-gray-400" aria-hidden="true">▾</span>
         </button>
-        <button @click="connectEbay" class="btn-secondary px-3 py-1.5 text-sm">
-          + Connect eBay
-        </button>
-        <button @click="showConnectModal = 'reverb'" class="btn-secondary px-3 py-1.5 text-sm">
-          + Connect Reverb
-        </button>
-        <button @click="showConnectModal = 'gearExchange'" class="btn-secondary px-3 py-1.5 text-sm">
-          + Connect Gear Exchange
-        </button>
+        <div
+          v-if="connectMenuOpen"
+          class="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-lg border border-gray-700 bg-gray-900 py-1 shadow-xl"
+          role="menu"
+        >
+          <button
+            v-for="option in connectOptions"
+            :key="option.key"
+            role="menuitem"
+            class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-200 hover:bg-gray-800"
+            @click="connectMenuOpen = false; option.action()"
+          >
+            {{ option.label }}
+            <span v-if="connectedTypes.has(option.type)" class="text-xs text-green-400">connected</span>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -1218,9 +1233,11 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '@/lib/api'
+import { confirmDialog, errorMessage, notify } from '@/lib/feedback'
+import { marketplaceName } from '@/lib/display'
 
 const route = useRoute()
 
@@ -1230,6 +1247,22 @@ const loading = ref(true)
 const checking = ref({})
 const syncing = ref({})
 const showConnectModal = ref(null) // 'shopify' | 'reverb' | 'gearExchange' | null
+
+// ── Connect menu ─────────────────────────────────────────────────────────────
+const connectMenuOpen = ref(false)
+const connectMenuEl = ref(null)
+const connectedTypes = computed(() => new Set(accounts.value.map((a) => a.marketplaceType)))
+const connectOptions = [
+  { key: 'shopify', type: 'SHOPIFY', label: 'Shopify', action: () => { showConnectModal.value = 'shopify' } },
+  { key: 'ebay', type: 'EBAY', label: 'eBay', action: () => connectEbay() },
+  { key: 'reverb', type: 'REVERB', label: 'Reverb', action: () => { showConnectModal.value = 'reverb' } },
+  { key: 'gx', type: 'GEAR_EXCHANGE', label: 'Gear Exchange', action: () => { showConnectModal.value = 'gearExchange' } },
+]
+function closeConnectMenu(e) {
+  if (connectMenuOpen.value && connectMenuEl.value && !connectMenuEl.value.contains(e.target)) connectMenuOpen.value = false
+}
+onMounted(() => document.addEventListener('mousedown', closeConnectMenu))
+onBeforeUnmount(() => document.removeEventListener('mousedown', closeConnectMenu))
 
 // Shopify fields
 const shopDomain = ref('')
@@ -1289,6 +1322,8 @@ async function load() {
   try {
     const res = await api.get('/marketplace/accounts')
     accounts.value = res.data
+  } catch (e) {
+    notify.error(errorMessage(e, 'Could not load marketplace accounts.'))
   } finally { loading.value = false }
 }
 
@@ -1297,6 +1332,8 @@ async function loadProfiles() {
   try {
     const res = await api.get('/pricing-profiles')
     profiles.value = res.data
+  } catch (e) {
+    notify.error(errorMessage(e, 'Could not load pricing profiles.'))
   } finally { profilesLoading.value = false }
 }
 
@@ -1323,19 +1360,23 @@ const photoPushResult = ref({})
 
 async function pushPhotos(account) {
   const type = account.marketplaceType
-  const name = { EBAY: 'eBay', REVERB: 'Reverb', GEAR_EXCHANGE: 'Gear Exchange' }[type] || type
-  const ok = window.confirm(
-    `Replace the photos on every live ${name} listing with the photos gearline would publish today?\n\n` +
-      `Photos added by hand on ${name} will be removed. Listings that already match are left alone.`,
-  )
+  const name = marketplaceName(type)
+  const ok = await confirmDialog({
+    title: `Replace the photos on every live ${name} listing?`,
+    message:
+      `Each listing gets the photos gearline would publish today. Photos added by hand on ${name} are removed. ` +
+      'Listings that already match are left alone.',
+    confirmLabel: 'Push photos',
+  })
   if (!ok) return
   pushingPhotos.value[type] = true
   try {
     const res = await api.post('/listings/push-photos', { marketplaceType: type })
     photoPushResult.value[type] = `Queued ${res.data.queued}`
+    notify.success(`Queued photo updates for ${res.data.queued} ${name} listing${res.data.queued === 1 ? '' : 's'}`)
   } catch (e) {
     photoPushResult.value[type] = 'Push failed'
-    console.error('Photo push failed:', e)
+    notify.error(errorMessage(e, `Photo push to ${name} failed.`))
   } finally {
     pushingPhotos.value[type] = false
     setTimeout(() => { photoPushResult.value[type] = '' }, 6000)
@@ -1348,8 +1389,9 @@ async function syncProducts(account) {
     await api.post(`/marketplace/accounts/${account.id}/sync-products`)
     // Sync runs in the background — poll for new products by reloading after a short delay
     setTimeout(() => load(), 3000)
+    notify.info('Product sync started — products update in the background.')
   } catch (e) {
-    console.error('Product sync failed:', e)
+    notify.error(errorMessage(e, 'Product sync failed to start.'))
   } finally {
     // Keep the button disabled for a few seconds so the user knows it fired
     setTimeout(() => { syncing.value[account.id] = false }, 5000)
@@ -1480,9 +1522,18 @@ async function saveProfile() {
 }
 
 async function deleteProfile(id) {
-  if (!confirm('Delete this pricing profile? Any accounts using it will no longer have a pricing adjustment applied.')) return
-  await api.delete(`/pricing-profiles/${id}`)
-  loadProfiles()
+  if (!(await confirmDialog({
+    title: 'Delete this pricing profile?',
+    message: 'Any accounts using it will no longer have a pricing adjustment applied.',
+    confirmLabel: 'Delete',
+    danger: true,
+  }))) return
+  try {
+    await api.delete(`/pricing-profiles/${id}`)
+    loadProfiles()
+  } catch (e) {
+    notify.error(errorMessage(e, 'Could not delete the pricing profile.'))
+  }
 }
 
 function openAssignProfile(account) {
@@ -1627,7 +1678,6 @@ async function loadEbayConfig() {
     }
   } catch (e) {
     ebayConfigError.value = e.response?.data?.error || e.message || 'Failed to load eBay config'
-    console.error('Failed to load eBay config', e)
   } finally {
     ebayConfigLoading.value = false
   }
@@ -1718,7 +1768,6 @@ async function loadReverbConfig() {
     }
   } catch (e) {
     reverbConfigError.value = e.response?.data?.error || e.message || 'Failed to load Reverb categories'
-    console.error('Failed to load Reverb config', e)
   } finally {
     reverbConfigLoading.value = false
   }
@@ -2033,7 +2082,7 @@ async function saveExcludedTypes() {
     editingExcludedTypes.value = null
     load()
   } catch (e) {
-    alert(e.response?.data?.detail || 'Failed to save excluded product types.')
+    notify.error(errorMessage(e, 'Failed to save excluded product types.'))
   } finally {
     savingExcludedTypes.value = false
   }
@@ -2049,18 +2098,21 @@ const removing = ref({})
  * product source, and removing it would strand the whole catalogue.
  */
 async function removeAccount(account) {
-  const ok = confirm(
-    `Remove "${account.displayName}" (${account.marketplaceType})?\n\n` +
-    'Its unpublished listings are deleted with it. Accounts with live listings or order history cannot be removed.'
-  )
+  const ok = await confirmDialog({
+    title: `Remove "${account.displayName}" (${marketplaceName(account.marketplaceType)})?`,
+    message: 'Its unpublished listings are deleted with it. Accounts with live listings or order history cannot be removed.',
+    confirmLabel: 'Remove account',
+    danger: true,
+  })
   if (!ok) return
 
   removing.value[account.id] = true
   try {
     await api.delete(`/marketplace/accounts/${account.id}`)
+    notify.success(`Removed ${account.displayName}`)
     load()
   } catch (e) {
-    alert(e.response?.data?.detail || e.response?.data?.message || 'Failed to remove the account.')
+    notify.error(errorMessage(e, 'Failed to remove the account.'))
   } finally {
     removing.value[account.id] = false
   }

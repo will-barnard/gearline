@@ -162,7 +162,7 @@
                 <td class="px-4 py-3 font-mono text-xs text-gray-400">{{ p.sku }}</td>
                 <td class="px-4 py-3">
                   <router-link :to="`/products/${p.id}`" class="font-medium text-gray-100 hover:text-brand-400 transition-colors">
-                    {{ p.title }}
+                    <span v-if="p.parentTitle" class="text-gray-400">{{ p.parentTitle }} · </span>{{ p.title }}
                   </router-link>
                 </td>
                 <td class="px-4 py-3 text-gray-400">{{ p.brand || '—' }}</td>
@@ -258,6 +258,8 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
 import api from '@/lib/api'
+import { confirmDialog, errorMessage, notify } from '@/lib/feedback'
+import { productName } from '@/lib/display'
 
 const products = ref([])
 const loading = ref(true)
@@ -347,19 +349,20 @@ function clearSelection() {
 // ── Exclusion ─────────────────────────────────────────────────────────────────
 
 async function quickExclude(product) {
-  if (!confirm(
-    `Exclude "${product.title}" from eBay and Reverb?\n\n` +
-    `The product stays in Shopify and gearline exactly as-is. ` +
-    `Only marketplace listing creation is suppressed.`
-  )) return
+  if (!(await confirmDialog({
+    title: `Exclude "${productName(product.title, product.parentTitle)}" from all marketplaces?`,
+    message: 'The product stays in Shopify and gearline exactly as-is. Only marketplace listing creation is suppressed.',
+    confirmLabel: 'Exclude',
+  }))) return
   try {
     await api.patch(`/products/${product.id}/marketplace-excluded`, { excluded: true })
     // Remove from the current (non-excluded) view immediately
     products.value = products.value.filter(p => p.id !== product.id)
     totalElements.value = Math.max(0, totalElements.value - 1)
     clearSelection()
+    notify.success(`Excluded "${productName(product.title, product.parentTitle)}" from marketplaces`)
   } catch (e) {
-    alert('Failed to exclude product.')
+    notify.error(errorMessage(e, 'Failed to exclude product.'))
   }
 }
 
@@ -370,24 +373,29 @@ async function quickInclude(product) {
     products.value = products.value.filter(p => p.id !== product.id)
     totalElements.value = Math.max(0, totalElements.value - 1)
     clearSelection()
+    notify.success(`"${productName(product.title, product.parentTitle)}" is back in the marketplace review queue`)
   } catch (e) {
-    alert('Failed to re-include product.')
+    notify.error(errorMessage(e, 'Failed to re-include product.'))
   }
 }
 
 async function bulkExclude(excluded) {
   const ids = [...selected.value]
   const noun = ids.length === 1 ? 'product' : 'products'
-  const verb = excluded ? 'exclude from' : 're-include on'
-  if (!confirm(`${excluded ? 'Exclude' : 'Re-include'} ${ids.length} ${noun} ${verb} eBay and Reverb?`)) return
+  const verb = excluded ? 'from all marketplaces' : 'on marketplaces'
+  if (!(await confirmDialog({
+    title: `${excluded ? 'Exclude' : 'Re-include'} ${ids.length} ${noun} ${verb}?`,
+    confirmLabel: excluded ? 'Exclude' : 'Re-include',
+  }))) return
 
   bulkWorking.value = true
   try {
     await api.post('/products/bulk-marketplace-excluded', { productIds: ids, excluded })
     clearSelection()
     await loadProducts()
+    notify.success(`Updated ${ids.length} ${noun}`)
   } catch (e) {
-    alert(`Failed to update ${ids.length} ${noun}.`)
+    notify.error(errorMessage(e, `Failed to update ${ids.length} ${noun}.`))
   } finally {
     bulkWorking.value = false
   }
@@ -396,13 +404,19 @@ async function bulkExclude(excluded) {
 // ── Archive ───────────────────────────────────────────────────────────────────
 
 async function archiveProduct(product) {
-  if (!confirm(`Archive "${product.title}"? This will delist it from any active marketplaces.`)) return
+  if (!(await confirmDialog({
+    title: `Archive "${productName(product.title, product.parentTitle)}"?`,
+    message: 'This delists it from every marketplace it is live on.',
+    confirmLabel: 'Archive',
+    danger: true,
+  }))) return
   try {
     await api.delete(`/products/${product.id}`)
     products.value = products.value.filter(p => p.id !== product.id)
     totalElements.value = Math.max(0, totalElements.value - 1)
+    notify.success(`Archived "${productName(product.title, product.parentTitle)}"`)
   } catch (e) {
-    alert('Failed to archive product. You may need admin permissions.')
+    notify.error(errorMessage(e, 'Failed to archive product. You may need admin permissions.'))
   }
 }
 
@@ -416,14 +430,13 @@ async function unarchiveProduct(product) {
     products.value = products.value.filter(p => p.id !== product.id)
     totalElements.value = Math.max(0, totalElements.value - 1)
     unarchiveNotice.value = {
-      title: product.title,
+      title: productName(product.title, product.parentTitle),
       ready: (res.data.listings || []).filter(l => l.listingStatus === 'NEEDS_REVIEW').length,
       warnings: res.data.warnings || [],
     }
   } catch (e) {
     // 409s carry an actionable reason (delist still running, not archived, ...)
-    const d = e.response?.data
-    alert(d?.detail || d?.message || d?.error || 'Failed to un-archive product.')
+    notify.error(errorMessage(e, 'Failed to un-archive product.'))
   }
 }
 

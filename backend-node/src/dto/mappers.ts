@@ -45,11 +45,24 @@ function iso(value: Date | null): string | null {
 
 // ── Product ──────────────────────────────────────────────────────────────────
 
+/**
+ * The Shopify product's title when the row's own title does not already carry
+ * it — a variant titled just "White" or "$4,100" by the title template. The UI
+ * shows "<parent> · <title>". Null when it would only repeat the title.
+ */
+export function parentTitleFor(p: Pick<ProductRow, 'title' | 'shopify_product_title'>): string | null {
+  const parent = p.shopify_product_title?.trim();
+  if (!parent) return null;
+  if (p.title.toLowerCase().includes(parent.toLowerCase())) return null;
+  return parent;
+}
+
 export function toProductDto(p: ProductRow) {
   return stripNulls({
     id: p.id,
     sku: p.sku,
     title: p.title,
+    parentTitle: parentTitleFor(p),
     description: p.description,
     brand: p.brand,
     category: p.category,
@@ -75,6 +88,8 @@ export function toProductDto(p: ProductRow) {
     // shown while it is 0. Both are absent for ordinary products.
     specialOrder: p.special_order_quantity != null,
     specialOrderQuantity: p.special_order_quantity,
+    // Units reserved for unpaid orders (services/order-holds.ts). 0 when none.
+    heldQuantity: p.held_quantity ?? 0,
     // Always an array, never null — the product screen iterates it unguarded.
     excludedMarketplaces: p.excluded_marketplaces ?? [],
     shopifyProductId: p.shopify_product_id,
@@ -100,6 +115,7 @@ export function toListingDto(l: MarketplaceListingRow, product?: ProductRow | nu
     id: l.id,
     productId: l.product_id,
     productTitle: product?.title ?? null,
+    productParentTitle: product ? parentTitleFor(product) : null,
     productSku: product?.sku ?? null,
     productPrice: product?.price ?? null,
     productQuantity: product?.quantity ?? null,
@@ -137,6 +153,7 @@ export function toOrderDto(o: OrderRow) {
     buyerInfo: o.buyer_info,
     shippingAddress: o.shipping_address,
     marketplaceOrderUrl: o.marketplace_order_url,
+    shopifyOrderId: o.shopify_order_id,
     trackingNumber: o.tracking_number,
     trackingCarrier: o.tracking_carrier,
     fulfilledAt: iso(o.fulfilled_at),

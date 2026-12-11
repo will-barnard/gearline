@@ -15,7 +15,7 @@
           <router-link
             :to="`/products/${group.productId}`"
             class="text-sm text-white hover:text-brand-400 transition-colors font-medium"
-          >{{ group.productTitle || group.productSku || group.productId }}</router-link>
+          >{{ productName(group.productTitle, group.productParentTitle) || group.productSku || group.productId }}</router-link>
           <p v-if="group.productSku" class="text-xs text-gray-500 font-mono mt-0.5">{{ group.productSku }}</p>
         </div>
       </div>
@@ -28,8 +28,8 @@
           v-for="l in group.listings"
           :key="l.id"
           :class="chipClass(l.listingStatus)"
-          :title="`${l.marketplaceType}: ${l.listingStatus}${l.lastError ? ' — ' + l.lastError : ''}`"
-        >{{ l.marketplaceType }}</span>
+          :title="`${marketplaceName(l.marketplaceType)}: ${humanize(l.listingStatus)}${l.lastError ? ' — ' + l.lastError : ''}`"
+        >{{ marketplaceName(l.marketplaceType) }}</span>
       </div>
       <p v-if="summary" class="mt-1 text-xs text-gray-500">{{ summary }}</p>
     </td>
@@ -43,20 +43,25 @@
         v-if="firstError"
         class="text-xs text-red-400 truncate block"
         :title="firstError.lastError"
-      >{{ firstError.marketplaceType }}: {{ firstError.lastError }}</span>
+      >{{ marketplaceName(firstError.marketplaceType) }}: {{ firstError.lastError }}</span>
     </td>
 
     <td class="px-4 py-3">
       <div class="flex gap-2 justify-end items-center">
         <span v-if="group.workingCount" class="text-xs text-gray-500 italic">Working…</span>
-        <button
-          v-else-if="group.readyCount > 0"
-          @click="$emit('publish', group.readyListingIds)"
-          class="rounded px-3 py-1 text-xs font-medium bg-brand-600 text-white hover:bg-brand-500 transition-colors"
-        >
-          Publish{{ group.readyCount > 1 ? ` ${group.readyCount}` : '' }}
-        </button>
+        <!-- Nothing is published from a list: every listing is reviewed on its
+             product page first. Rows that need a decision (ready or failed)
+             get a Review button; the rest a quieter link to the product. -->
         <router-link
+          v-else-if="group.readyCount > 0 || group.failedCount > 0"
+          :to="{ path: `/products/${group.productId}`, hash: '#listings' }"
+          class="rounded px-3 py-1 text-xs font-medium transition-colors"
+          :class="group.readyCount > 0
+            ? 'bg-brand-600 text-white hover:bg-brand-500'
+            : 'border border-red-800 text-red-300 hover:bg-red-900/30'"
+        >Review</router-link>
+        <router-link
+          v-else
           :to="`/products/${group.productId}`"
           class="text-xs text-gray-400 hover:text-white transition-colors"
         >Configure</router-link>
@@ -73,10 +78,18 @@
           :key="l.id"
           class="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2"
         >
-          <span class="badge-blue shrink-0">{{ l.marketplaceType }}</span>
-          <span :class="statusBadge(l.listingStatus)">{{ l.listingStatus }}</span>
+          <span class="badge-blue shrink-0">{{ marketplaceName(l.marketplaceType) }}</span>
+          <span :class="statusBadge(l.listingStatus)">{{ humanize(l.listingStatus) }}</span>
 
-          <span v-if="l.externalListingId" class="font-mono text-xs text-gray-500">{{ l.externalListingId }}</span>
+          <a
+            v-if="l.externalListingId && listingUrl(l)"
+            :href="listingUrl(l)"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="font-mono text-xs text-gray-500 hover:text-brand-400"
+            :title="`Open on ${marketplaceName(l.marketplaceType)}`"
+          >{{ l.externalListingId }} ↗</a>
+          <span v-else-if="l.externalListingId" class="font-mono text-xs text-gray-500">{{ l.externalListingId }}</span>
 
           <span class="text-xs text-gray-500">
             {{ l.syncedPrice != null ? formatPrice(l.syncedPrice) : '—' }}
@@ -97,7 +110,7 @@
               v-if="['PENDING','PUBLISHING'].includes(l.listingStatus)"
               class="text-xs text-gray-500 italic"
             >Working…</span>
-            <template v-else>
+            <template v-else-if="!reviewOnly">
               <button
                 v-if="l.listingStatus === 'ACTIVE'"
                 @click="$emit('delist', l.id)"
@@ -109,10 +122,6 @@
                 title="Product has 0 quantity in Shopify — will resume once stock is back"
               >Waiting for stock…</span>
               <template v-else>
-                <button
-                  @click="$emit('publish', [l.id])"
-                  class="text-xs text-brand-400 hover:text-brand-300 transition-colors"
-                >{{ l.listingStatus === 'NEEDS_REVIEW' ? 'Publish' : 'Re-publish' }}</button>
                 <button
                   @click="$emit('archive', l.id)"
                   class="text-xs text-gray-500 hover:text-red-400 transition-colors"
@@ -130,14 +139,20 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { summarise } from '@/lib/groupListings'
+import { humanize, listingUrl, marketplaceName, productName } from '@/lib/display'
 
 const props = defineProps({
   group: { type: Object, required: true },
   /** Open on mount — the review queue wants its single channel visible. */
   startExpanded: { type: Boolean, default: false },
+  /**
+   * No delist or archive actions either (the dashboard queue). Publishing is
+   * never offered here: it happens on the product page, after review.
+   */
+  reviewOnly: { type: Boolean, default: false },
 })
 
-defineEmits(['publish', 'delist', 'archive'])
+defineEmits(['delist', 'archive'])
 
 const expanded = ref(props.startExpanded)
 

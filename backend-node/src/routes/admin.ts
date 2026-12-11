@@ -6,7 +6,7 @@ import { sql } from 'kysely';
 import { db } from '../db/index.js';
 import { parsePageRequest, toPage } from '../db/page.js';
 import type { AuditEventType, MarketplaceType, UserRole } from '../db/types.js';
-import { toAuditEventDto, toUserDto } from '../dto/mappers.js';
+import { parentTitleFor, toAuditEventDto, toUserDto } from '../dto/mappers.js';
 import { asyncHandler, ResourceNotFoundError } from '../http/errors.js';
 import { requireRole } from '../security/auth-middleware.js';
 import { hashPassword } from '../security/password.js';
@@ -297,6 +297,67 @@ auditRouter.get(
     ]);
 
     const total = Number.parseInt(countRow?.count ?? '0', 10);
-    res.json(toPage(rows.map(toAuditEventDto), total, page, size));
+    const labels = await entityLabels(rows);
+    res.json(
+      toPage(
+        rows.map((r) => {
+          const label = r.entity_id ? labels.get(`${r.entity_type}:${r.entity_id}`) : undefined;
+          return { ...toAuditEventDto(r), ...(label ?? {}) };
+        }),
+        total,
+        page,
+        size,
+      ),
+    );
   }),
 );
+
+/**
+ * Human names for the entities on a page of audit events — "Product" alone
+ * told the operator nothing. Keyed by "<entityType>:<entityId>". Products link
+ * to their page; orders and sync jobs are labelled by what identifies them.
+ */
+async function entityLabels(
+  rows: Array<{ entity_type: string | null; entity_id: string | null }>,
+): Promise<Map<string, { entityLabel: string; entityProductId?: string }>> {
+  const ids = (type: string) => [
+    ...new Set(rows.filter((r) => r.entity_type === type && r.entity_id).map((r) => r.entity_id as string)),
+  ];
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const productIds = ids('Product').filter((id) => uuid.test(id));
+  const orderIds = ids('Order').filter((id) => uuid.test(id));
+  const jobIds = ids('SyncJob').filter((id) => uuid.test(id));
+
+  const [products, orders, jobs] = await Promise.all([
+    productIds.length
+      ? db.selectFrom('products').select(['id', 'title', 'shopify_product_title']).where('id', 'in', productIds).execute()
+      : [],
+    orderIds.length
+      ? db.selectFrom('orders').select(['id', 'external_order_id', 'marketplace_type']).where('id', 'in', orderIds).execute()
+      : [],
+    jobIds.length
+      ? db
+          .selectFrom('sync_jobs')
+          .leftJoin('products', 'products.id', 'sync_jobs.product_id')
+          .select(['sync_jobs.id as id', 'sync_jobs.job_type as jobType', 'products.id as productId', 'products.title as title', 'products.shopify_product_title as parent'])
+          .where('sync_jobs.id', 'in', jobIds)
+          .execute()
+      : [],
+  ]);
+
+  const out = new Map<string, { entityLabel: string; entityProductId?: string }>();
+  const name = (title: string, parent: string | null) => {
+    const p = parentTitleFor({ title, shopify_product_title: parent });
+    return p ? `${p} · ${title}` : title;
+  };
+
+  for (const p of products) out.set(`Product:${p.id}`, { entityLabel: name(p.title, p.shopify_product_title), entityProductId: p.id });
+  for (const o of orders) out.set(`Order:${o.id}`, { entityLabel: `${o.marketplace_type} order ${o.external_order_id}` });
+  for (const j of jobs) {
+    out.set(`SyncJob:${j.id}`, {
+      entityLabel: j.title ? `${j.jobType} · ${name(j.title, j.parent ?? null)}` : j.jobType,
+      ...(j.productId ? { entityProductId: j.productId } : {}),
+    });
+  }
+  return out;
+}

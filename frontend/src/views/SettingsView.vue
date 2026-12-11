@@ -7,7 +7,10 @@
     <div class="flex-1 overflow-auto p-6 space-y-6">
       <!-- Account -->
       <div class="card">
-        <h2 class="mb-4 text-sm font-semibold uppercase tracking-wider text-gray-500">Account</h2>
+        <div class="mb-4 flex items-center justify-between">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-gray-500">Account</h2>
+          <button @click="authStore.logout()" class="btn-secondary px-3 py-1.5 text-xs">Sign out</button>
+        </div>
         <dl class="space-y-3">
           <div class="flex items-center justify-between">
             <dt class="text-sm text-gray-400">Email</dt>
@@ -15,7 +18,7 @@
           </div>
           <div class="flex items-center justify-between">
             <dt class="text-sm text-gray-400">Role</dt>
-            <dd><span class="badge-blue">{{ authStore.user?.role }}</span></dd>
+            <dd><span class="badge-blue">{{ humanize(authStore.user?.role) }}</span></dd>
           </div>
         </dl>
       </div>
@@ -24,42 +27,57 @@
       <div class="card">
         <h2 class="mb-4 text-sm font-semibold uppercase tracking-wider text-gray-500">Marketplace Integrations</h2>
         <div class="space-y-3">
-          <div class="flex items-center justify-between rounded-lg border border-gray-800 p-4">
+          <div
+            v-for="m in integrations"
+            :key="m.type"
+            class="flex items-center justify-between rounded-lg border border-gray-800 p-4"
+          >
             <div>
-              <p class="font-medium text-gray-200">Shopify</p>
-              <p class="text-xs text-gray-500 mt-0.5">Source of truth for inventory and products</p>
-            </div>
-            <router-link to="/marketplaces" class="btn-secondary px-3 py-1.5 text-xs">Manage</router-link>
-          </div>
-          <div class="flex items-center justify-between rounded-lg border border-gray-800 p-4">
-            <div>
-              <p class="font-medium text-gray-200">Reverb</p>
-              <p class="text-xs text-gray-500 mt-0.5">Music gear marketplace — reference connector</p>
-            </div>
-            <router-link to="/marketplaces" class="btn-secondary px-3 py-1.5 text-xs">Manage</router-link>
-          </div>
-          <div class="flex items-center justify-between rounded-lg border border-gray-800 p-4">
-            <div>
-              <p class="font-medium text-gray-200">eBay</p>
-              <p class="text-xs text-gray-500 mt-0.5">List items, sync inventory, and import orders via eBay Inventory &amp; Fulfillment APIs</p>
+              <p class="flex items-center gap-2 font-medium text-gray-200">
+                {{ m.name }}
+                <span v-if="accountFor(m.type)" class="badge-green">Connected</span>
+                <span v-else-if="!loading" class="badge-gray">Not connected</span>
+              </p>
+              <p class="text-xs text-gray-500 mt-0.5">{{ m.description }}</p>
+              <p v-if="accountFor(m.type)" class="text-xs text-gray-600 mt-0.5">{{ accountFor(m.type).displayName }}</p>
             </div>
             <router-link to="/marketplaces" class="btn-secondary px-3 py-1.5 text-xs">Manage</router-link>
           </div>
         </div>
-      </div>
-
-      <!-- Danger zone -->
-      <div class="card border-red-900/50">
-        <h2 class="mb-4 text-sm font-semibold uppercase tracking-wider text-red-500">Account Actions</h2>
-        <button @click="authStore.logout()" class="btn-danger">
-          Sign Out
-        </button>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
+import { onMounted, ref } from 'vue'
+import api from '@/lib/api'
+import { humanize } from '@/lib/display'
 import { useAuthStore } from '@/stores/auth'
+
 const authStore = useAuthStore()
+const accounts = ref([])
+const loading = ref(true)
+
+const integrations = [
+  { type: 'SHOPIFY', name: 'Shopify', description: 'Source of truth for products, stock and mirrored orders' },
+  { type: 'REVERB', name: 'Reverb', description: 'Listings, stock, photos and order import' },
+  { type: 'EBAY', name: 'eBay', description: 'Listings, stock, order import and tracking through the Inventory and Fulfillment APIs' },
+  { type: 'GEAR_EXCHANGE', name: 'Gear Exchange', description: "Sweetwater's used marketplace — one unit per listing, relisted after each sale" },
+]
+
+function accountFor(type) {
+  return accounts.value.find((a) => a.marketplaceType === type && a.active !== false)
+}
+
+onMounted(async () => {
+  try {
+    const res = await api.get('/marketplace/accounts')
+    accounts.value = res.data
+  } catch {
+    // The list still renders; it just cannot say what is connected.
+  } finally {
+    loading.value = false
+  }
+})
 </script>

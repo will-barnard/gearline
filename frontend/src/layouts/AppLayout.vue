@@ -3,12 +3,16 @@
     <!-- Sidebar -->
     <aside class="flex w-64 flex-shrink-0 flex-col border-r border-gray-800 bg-gray-900">
       <!-- Logo -->
-      <div class="flex h-16 items-center gap-3 border-b border-gray-800 px-5">
-        <div class="flex h-8 w-8 items-center justify-center text-2xl leading-none">
+      <router-link
+        to="/dashboard"
+        class="flex h-16 items-center gap-3 border-b border-gray-800 px-5 select-none transition-colors hover:bg-gray-800/50"
+        title="Go to dashboard"
+      >
+        <div class="flex h-8 w-8 items-center justify-center text-2xl leading-none" aria-hidden="true">
           🎛️
         </div>
         <span class="text-lg font-bold tracking-tight text-white">gearline</span>
-      </div>
+      </router-link>
 
       <!-- Navigation -->
       <nav class="flex-1 overflow-y-auto px-3 py-4">

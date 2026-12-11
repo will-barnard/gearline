@@ -48,6 +48,7 @@ export function groupByProduct(listings) {
       group = {
         productId: listing.productId,
         productTitle: listing.productTitle,
+        productParentTitle: listing.productParentTitle,
         productSku: listing.productSku,
         productPrice: listing.productPrice,
         productQuantity: listing.productQuantity,

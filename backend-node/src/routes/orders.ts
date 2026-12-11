@@ -7,6 +7,7 @@ import type { OrderStatus } from '../db/types.js';
 import { toOrderDto } from '../dto/mappers.js';
 import { asyncHandler, ResourceNotFoundError } from '../http/errors.js';
 import { resendShipment } from '../services/fulfillment-notification.js';
+import { startStatusRefresh } from '../services/order-status.js';
 
 /**
  * Port of OrderController. Mounted at /api/v1/orders. Read-only apart from
@@ -50,7 +51,29 @@ ordersRouter.get(
     ]);
 
     const total = Number.parseInt(countRow?.count ?? '0', 10);
-    res.json(toPage(rows.map(toOrderDto), total, page, size));
+
+    // Link each mirrored order to its page in Shopify admin.
+    const shop = await db
+      .selectFrom('marketplace_accounts')
+      .select('external_account_id')
+      .where('marketplace_type', '=', 'SHOPIFY')
+      .where('active', '=', true)
+      .executeTakeFirst();
+    const handle = shop?.external_account_id?.replace(/\.myshopify\.com$/, '') ?? null;
+
+    res.json(
+      toPage(
+        rows.map((o) => ({
+          ...toOrderDto(o),
+          ...(handle && o.shopify_order_id
+            ? { shopifyOrderUrl: `https://admin.shopify.com/store/${handle}/orders/${o.shopify_order_id}` }
+            : {}),
+        })),
+        total,
+        page,
+        size,
+      ),
+    );
   }),
 );
 
@@ -75,6 +98,23 @@ ordersRouter.get(
  * 200 with { outcome, message?, order } — FAILED is a normal outcome here, not
  * an HTTP error, so the UI can show Reverb/eBay's reason.
  */
+/**
+ * Re-reads every open Reverb and eBay order and applies its marketplace status
+ * (services/order-status.ts). Background work: 202 with how many it will check.
+ * Declared before /:id routes so "refresh-statuses" is not parsed as an id.
+ */
+ordersRouter.post(
+  '/refresh-statuses',
+  asyncHandler(async (_req, res) => {
+    const count = await startStatusRefresh();
+    if (count === null) {
+      res.status(409).json({ detail: 'A status refresh is already running.' });
+      return;
+    }
+    res.status(202).json({ checking: count });
+  }),
+);
+
 ordersRouter.post(
   '/:id/resend-shipment',
   asyncHandler(async (req, res) => {

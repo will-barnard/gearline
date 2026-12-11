@@ -182,7 +182,7 @@
 
                 <!-- Title -->
                 <td class="px-4 py-2.5">
-                  <span class="text-gray-100 text-xs leading-snug">{{ p.title }}</span>
+                  <span class="text-gray-100 text-xs leading-snug"><span v-if="p.parentTitle" class="text-gray-400">{{ p.parentTitle }} · </span>{{ p.title }}</span>
                 </td>
 
                 <!-- Brand -->
@@ -268,6 +268,7 @@
 <script setup>
 import { ref, watch, onMounted, nextTick } from 'vue'
 import api from '@/lib/api'
+import { confirmDialog, errorMessage, notify } from '@/lib/feedback'
 
 const products = ref([])
 const loading = ref(true)
@@ -437,11 +438,13 @@ async function syncFromShopify(product) {
 }
 
 async function bulkResync() {
-  if (!confirm(
-    'This will fetch all active products from Shopify and correct any mismatched SKUs in gearline.\n\n' +
-    'Swapped SKUs (where product A has B\'s SKU and vice-versa) are handled automatically.\n\n' +
-    'Continue?'
-  )) return
+  if (!(await confirmDialog({
+    title: 'Resync all SKUs from Shopify?',
+    message:
+      'This fetches every active product from Shopify and corrects any mismatched SKUs in gearline.\n\n' +
+      "Swapped SKUs (product A has B's SKU and vice versa) are handled automatically.",
+    confirmLabel: 'Resync SKUs',
+  }))) return
 
   bulkResyncResult.value = null
   resyncError.value = null
@@ -480,8 +483,7 @@ async function exportCsv() {
     a.click()
     URL.revokeObjectURL(url)
   } catch (e) {
-    alert('CSV export failed — please try again.')
-    console.error(e)
+    notify.error(errorMessage(e, 'CSV export failed — please try again.'))
   } finally {
     exporting.value = false
   }

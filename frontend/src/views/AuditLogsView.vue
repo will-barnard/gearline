@@ -30,23 +30,35 @@
           </thead>
           <tbody>
             <tr v-for="e in events" :key="e.id" class="table-row">
-              <td class="px-4 py-3 text-xs font-mono text-gray-300">{{ e.eventType }}</td>
+              <td class="px-4 py-3 text-xs text-gray-300 whitespace-nowrap">{{ humanize(e.eventType) }}</td>
               <td class="px-4 py-3">
-                <span v-if="e.marketplaceType" class="badge-blue">{{ e.marketplaceType }}</span>
+                <span v-if="e.marketplaceType" class="badge-blue">{{ marketplaceName(e.marketplaceType) }}</span>
               </td>
-              <td class="px-4 py-3 text-xs text-gray-500">
-                <span v-if="e.entityType">{{ e.entityType }}</span>
+              <td class="px-4 py-3 text-xs max-w-xs">
+                <router-link
+                  v-if="e.entityProductId"
+                  :to="`/products/${e.entityProductId}`"
+                  class="block truncate text-gray-200 hover:text-brand-400"
+                  :title="e.entityLabel"
+                >{{ e.entityLabel }}</router-link>
+                <span v-else-if="e.entityLabel" class="block truncate text-gray-400" :title="e.entityLabel">{{ e.entityLabel }}</span>
+                <span v-else-if="e.entityType" class="text-gray-500">{{ e.entityType }}</span>
               </td>
               <td class="px-4 py-3">
                 <span :class="e.success ? 'badge-green' : 'badge-red'">
-                  {{ e.success ? 'OK' : 'FAIL' }}
+                  {{ e.success ? 'OK' : 'Failed' }}
                 </span>
               </td>
               <td class="px-4 py-3 text-xs text-gray-500">{{ formatDate(e.createdAt) }}</td>
               <td class="px-4 py-3 max-w-xs">
-                <span v-if="e.errorMessage" class="text-xs text-red-400 truncate block" :title="e.errorMessage">
-                  {{ e.errorMessage }}
-                </span>
+                <button
+                  v-if="e.errorMessage"
+                  type="button"
+                  class="block w-full text-left text-xs text-red-400 hover:underline"
+                  :class="expanded[e.id] ? 'whitespace-pre-wrap break-words' : 'truncate'"
+                  :title="expanded[e.id] ? 'Collapse' : 'Show full error'"
+                  @click="expanded = { ...expanded, [e.id]: !expanded[e.id] }"
+                >{{ e.errorMessage }}</button>
               </td>
             </tr>
             <tr v-if="events.length === 0">
@@ -71,6 +83,8 @@
 <script setup>
 import { ref, watch, onMounted } from 'vue'
 import api from '@/lib/api'
+import { humanize, marketplaceName } from '@/lib/display'
+import { errorMessage, notify } from '@/lib/feedback'
 
 const events = ref([])
 const loading = ref(true)
@@ -78,6 +92,7 @@ const page = ref(0)
 const totalPages = ref(1)
 const totalElements = ref(0)
 const errorsOnly = ref(false)
+const expanded = ref({})
 
 async function load() {
   loading.value = true
@@ -86,6 +101,8 @@ async function load() {
     events.value = res.data.content
     totalPages.value = res.data.totalPages
     totalElements.value = res.data.totalElements
+  } catch (e) {
+    notify.error(errorMessage(e, 'Could not load audit logs.'))
   } finally { loading.value = false }
 }
 

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { db } from '../db/index.js';
 import { parsePageRequest, toPage } from '../db/page.js';
 import type { SyncJobStatus } from '../db/types.js';
-import { toSyncJobDto } from '../dto/mappers.js';
+import { parentTitleFor, toSyncJobDto } from '../dto/mappers.js';
 import { asyncHandler, ResourceNotFoundError } from '../http/errors.js';
 import { currentUser, requireRole } from '../security/auth-middleware.js';
 import { enqueue } from '../queue/sync-job-producer.js';
@@ -51,9 +51,29 @@ syncRouter.get(
     ]);
 
     const total = Number.parseInt(countRow?.count ?? '0', 10);
+
+    // Name the product each job is for, so a failure can be traced without
+    // looking ids up by hand.
+    const productIds = [...new Set(rows.map((r) => r.product_id).filter((id): id is string => !!id))];
+    const products = productIds.length
+      ? await db
+          .selectFrom('products')
+          .select(['id', 'sku', 'title', 'shopify_product_title'])
+          .where('id', 'in', productIds)
+          .execute()
+      : [];
+    const byId = new Map(products.map((p) => [p.id, p]));
+
     res.json(
       toPage(
-        rows.map((r) => ({ ...toSyncJobDto(r), resolved: Boolean(r.resolved) })),
+        rows.map((r) => {
+          const p = r.product_id ? byId.get(r.product_id) : undefined;
+          return {
+            ...toSyncJobDto(r),
+            resolved: Boolean(r.resolved),
+            ...(p ? { productSku: p.sku, productTitle: p.title, productParentTitle: parentTitleFor(p) ?? undefined } : {}),
+          };
+        }),
         total,
         page,
         size,

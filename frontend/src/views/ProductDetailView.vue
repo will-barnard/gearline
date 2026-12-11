@@ -2,7 +2,9 @@
   <div class="flex flex-col h-full overflow-auto">
     <header class="flex h-16 flex-shrink-0 items-center gap-4 border-b border-gray-800 px-6">
       <router-link to="/products" class="text-gray-500 hover:text-gray-300 transition-colors">← Products</router-link>
-      <h1 class="text-lg font-semibold text-white truncate">{{ product?.title || 'Loading…' }}</h1>
+      <h1 class="text-lg font-semibold text-white truncate">
+        <span v-if="product?.parentTitle" class="font-normal text-gray-400">{{ product.parentTitle }} · </span>{{ product?.title || 'Loading…' }}
+      </h1>
     </header>
 
     <div v-if="loading" class="flex items-center justify-center py-16">
@@ -99,7 +101,7 @@
 
           <ListingPhotosCard v-if="!product.marketplaceExcluded" :product="product" />
 
-          <div class="card">
+          <div id="listings" class="card scroll-mt-6">
             <div class="flex items-center justify-between mb-4">
               <h2 class="text-sm font-semibold uppercase tracking-wider text-gray-500">Marketplace Listings</h2>
               <button
@@ -135,6 +137,13 @@
                 <!-- Live: show synced price + qty -->
                 <div v-if="l.listingStatus === 'ACTIVE' && l.syncedPrice" class="mt-1.5 text-xs text-gray-400">
                   Listed at <span class="text-gray-200 font-medium">${{ l.syncedPrice }}</span> · qty {{ l.syncedQuantity }}
+                  <a
+                    v-if="listingUrl(l)"
+                    :href="listingUrl(l)"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="ml-2 text-brand-400 hover:text-brand-300"
+                  >View on {{ marketplaceName(l.marketplaceType) }} ↗</a>
                 </div>
 
                 <!-- In-flight -->
@@ -687,7 +696,7 @@
           <!-- Shipping dimensions card -->
           <div class="card">
             <h2 class="mb-1 text-sm font-semibold uppercase tracking-wider text-gray-500">Shipping</h2>
-            <p class="text-xs text-gray-600 mb-4">Used for calculated shipping on eBay and Reverb. Weight syncs from Shopify automatically. Dimensions come from Shopify metafields — see below for setup instructions.</p>
+            <p class="text-xs text-gray-600 mb-4">Used for calculated shipping on eBay and Reverb. Weight and dimensions sync from Shopify automatically — dimensions from the variant's Packed dimensions.</p>
             <dl class="grid grid-cols-2 gap-4">
               <div>
                 <dt class="text-xs text-gray-500">Weight</dt>
@@ -713,22 +722,18 @@
             <div v-if="!hasDimensions" class="mt-4 rounded-lg bg-gray-800/60 border border-gray-700/50 px-3 py-2.5 text-xs text-gray-400 space-y-1.5">
               <p class="font-medium text-gray-300">How to add dimensions in Shopify</p>
               <ol class="list-decimal list-inside space-y-1 text-gray-500">
-                <li>In Shopify admin, go to <strong class="text-gray-400">Settings → Custom data → Products</strong> and add three metafield definitions with these exact keys:
-                  <ul class="ml-4 mt-1 space-y-0.5 font-mono text-gray-500">
-                    <li><code>custom.dim_length_in</code> — type: Decimal number</li>
-                    <li><code>custom.dim_width_in</code> — type: Decimal number</li>
-                    <li><code>custom.dim_height_in</code> — type: Decimal number</li>
-                  </ul>
-                </li>
-                <li>Edit each product and fill in the dimensions in inches (longest side as length).</li>
-                <li>Save the product — gearline will pick up the values on the next sync.</li>
+                <li>Open the product in Shopify admin and select this variant.</li>
+                <li>Under <strong class="text-gray-400">Shipping</strong>, fill in <strong class="text-gray-400">Packed dimensions</strong> (length, width and height of the box), next to the weight.</li>
+                <li>Save — gearline picks the box size up on the next sync.</li>
               </ol>
+              <p class="text-gray-600">The older <code>custom.dim_length_in</code> / <code>dim_width_in</code> / <code>dim_height_in</code> metafields still work as a fallback.</p>
             </div>
           </div>
 
           <div v-if="product.description" class="card">
             <h2 class="mb-3 text-sm font-semibold uppercase tracking-wider text-gray-500">Description</h2>
-            <p class="text-sm text-gray-300 leading-relaxed">{{ product.description }}</p>
+            <!-- Shopify's description is HTML; render it (sanitised) rather than showing the tags. -->
+            <div class="product-description text-sm text-gray-300 leading-relaxed" v-html="safeHtml(product.description)"></div>
           </div>
 
           <!-- Video URL -->
@@ -1035,7 +1040,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch, defineComponent, h } from 'vue'
+import { ref, computed, onMounted, watch, defineComponent, h, nextTick } from 'vue'
 import ReverbProductTypeSelect from '@/components/products/ReverbProductTypeSelect.vue'
 import CopyOverridesPicker from '@/components/products/CopyOverridesPicker.vue'
 import VariantGroupingCard from '@/components/products/VariantGroupingCard.vue'
@@ -1043,6 +1048,9 @@ import ListingPhotosCard from '@/components/products/ListingPhotosCard.vue'
 import DescriptionOverrideField from '@/components/products/DescriptionOverrideField.vue'
 import { useRoute } from 'vue-router'
 import api from '@/lib/api'
+import { confirmDialog, errorMessage, notify } from '@/lib/feedback'
+import { listingUrl, productName, safeHtml } from '@/lib/display'
+import { setPageTitle } from '@/router'
 import { isTransientStatus, pollUntilSettled } from '@/lib/listingStatus'
 
 // ── Field limit constants (sourced from official API docs) ────────────────────
@@ -1378,8 +1386,7 @@ async function unarchive() {
     // Reload so the per-listing override editors initialise for the restored stubs.
     await load()
   } catch (e) {
-    const d = e.response?.data
-    alert(d?.detail || d?.message || d?.error || 'Failed to un-archive product.')
+    notify.error(errorMessage(e, 'Failed to un-archive product.'))
   } finally {
     unarchiving.value = false
   }
@@ -1398,7 +1405,7 @@ async function setExcluded(excluded) {
       listings.value = l.data
     }
   } catch (e) {
-    alert('Failed to update marketplace exclusion.')
+    notify.error(errorMessage(e, 'Failed to update marketplace exclusion.'))
   } finally {
     togglingExclusion.value = false
   }
@@ -1439,7 +1446,7 @@ async function load() {
       }
     })
   } catch (e) {
-    console.error(e)
+    notify.error(errorMessage(e, 'Could not load this product.'))
   } finally {
     loading.value = false
     listingsLoading.value = false
@@ -1526,17 +1533,32 @@ async function publishListing(listing) {
     // 202 — the worker runs it afterwards. Poll so the outcome shows up here
     // rather than on the operator's next manual refresh.
     await pollUntilSettled(refreshListings, () => stillWorking(listing.id))
-  } catch (e) { console.error(e) }
+    const after = listings.value.find((x) => x.id === listing.id)
+    if (after?.listingStatus === 'ACTIVE') notify.success(`Live on ${marketplaceName(listing.marketplaceType)}`)
+    else if (after?.listingStatus === 'FAILED') notify.error(`${marketplaceName(listing.marketplaceType)} rejected the listing — the reason is on its card.`)
+  } catch (e) {
+    notify.error(errorMessage(e, 'Could not start the publish.'))
+  }
   finally { publishingId.value = null }
 }
 
 async function delistListing(listing) {
+  if (!(await confirmDialog({
+    title: `Delist from ${marketplaceName(listing.marketplaceType)}?`,
+    message: 'The listing comes down on the marketplace. You can publish it again later.',
+    confirmLabel: 'Delist',
+    danger: true,
+  }))) return
   delistingId.value = listing.id
   try {
     await api.post(`/listings/${listing.id}/delist`)
     await refreshListings()
     await pollUntilSettled(refreshListings, () => stillWorking(listing.id))
-  } catch (e) { console.error(e) }
+    const after = listings.value.find((x) => x.id === listing.id)
+    if (after?.listingStatus === 'DELISTED') notify.success(`Delisted from ${marketplaceName(listing.marketplaceType)}`)
+  } catch (e) {
+    notify.error(errorMessage(e, 'Could not start the delist.'))
+  }
   finally { delistingId.value = null }
 }
 
@@ -1607,7 +1629,7 @@ async function loadReverbCategories(accountId) {
     const res = await api.get(`/marketplace/accounts/${accountId}/reverb/config`)
     reverbCategories.value[accountId] = res.data?.categories || []
   } catch (e) {
-    console.error('Failed to load Reverb categories', e)
+    notify.error(errorMessage(e, 'Could not load Reverb categories — type the category instead.'))
     reverbCategories.value[accountId] = []
   } finally {
     reverbCategoriesLoading.value[accountId] = false
@@ -1664,7 +1686,7 @@ async function loadGxCategories(accountId) {
     gxCategories.value[accountId] = (res.data?.categories || []).map(c => ({ uuid: String(c.id), name: c.name }))
     gxConditions.value[accountId] = res.data?.conditions || []
   } catch (e) {
-    console.error('Failed to load Gear Exchange categories', e)
+    notify.error(errorMessage(e, 'Could not load Gear Exchange categories.'))
     gxCategories.value[accountId] = []
     gxConditions.value[accountId] = []
   } finally {
@@ -2012,8 +2034,7 @@ async function saveOverrides(listing) {
       }
     }, 4000)
   } catch (e) {
-    overridesPushMessage.value[listing.id] = e.response?.data?.message || e.message || 'Save failed'
-    console.error(e)
+    overridesPushMessage.value[listing.id] = errorMessage(e, e.message || 'Save failed')
   }
   finally { savingOverridesId.value = null }
 }
@@ -2230,7 +2251,7 @@ async function toggleMarketplaceExclusion(type) {
       if (!editOverrides.value[listing.id]) editOverrides.value[listing.id] = flattenOverrides(listing)
     })
   } catch (e) {
-    alert(e.response?.data?.detail || 'Failed to update marketplace exclusions.')
+    notify.error(errorMessage(e, 'Failed to update marketplace exclusions.'))
   } finally {
     savingMarketplaceExclusions.value = false
   }
@@ -2270,10 +2291,22 @@ async function saveVideoUrl(url) {
     product.value = res.data
     editingVideo.value = false
     videoUrlDraft.value = ''
+    notify.success(url ? 'Video saved' : 'Video removed')
   } catch (e) {
-    alert('Failed to save video URL')
+    notify.error(errorMessage(e, 'Failed to save the video URL.'))
   }
 }
+
+// Arriving from the dashboard's Review button (#listings): bring the listings
+// card into view once the page has rendered.
+watch(loading, async (isLoading) => {
+  if (isLoading || route.hash !== '#listings') return
+  await nextTick()
+  document.getElementById('listings')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+})
+
+// Name the browser tab after the product, so several open product tabs can be told apart.
+watch(product, (p) => { if (p) setPageTitle(productName(p.title, p.parentTitle), 'Products') })
 
 onMounted(load)
 // Same component for /products/:id → /products/:otherId (e.g. a variant

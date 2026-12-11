@@ -6,7 +6,7 @@ const routes = [
     path: '/login',
     name: 'Login',
     component: () => import('@/views/LoginView.vue'),
-    meta: { public: true }
+    meta: { public: true, title: 'Sign in' }
   },
   {
     path: '/',
@@ -14,17 +14,17 @@ const routes = [
     meta: { requiresAuth: true },
     children: [
       { path: '', redirect: '/dashboard' },
-      { path: 'dashboard', name: 'Dashboard', component: () => import('@/views/DashboardView.vue') },
-      { path: 'products', name: 'Products', component: () => import('@/views/ProductsView.vue') },
-      { path: 'products/sku-audit', name: 'SkuAudit', component: () => import('@/views/SkuAuditView.vue') },
-      { path: 'products/:id', name: 'ProductDetail', component: () => import('@/views/ProductDetailView.vue') },
-      { path: 'listings', name: 'Listings', component: () => import('@/views/ListingsView.vue') },
-      { path: 'orders', name: 'Orders', component: () => import('@/views/OrdersView.vue') },
-      { path: 'marketplaces', name: 'Marketplaces', component: () => import('@/views/MarketplacesView.vue') },
-      { path: 'sync', name: 'SyncActivity', component: () => import('@/views/SyncActivityView.vue') },
-      { path: 'audit', name: 'AuditLogs', component: () => import('@/views/AuditLogsView.vue') },
-      { path: 'users', name: 'Users', component: () => import('@/views/UsersView.vue'), meta: { adminOnly: true } },
-      { path: 'settings', name: 'Settings', component: () => import('@/views/SettingsView.vue') }
+      { path: 'dashboard', name: 'Dashboard', component: () => import('@/views/DashboardView.vue'), meta: { title: 'Dashboard' } },
+      { path: 'products', name: 'Products', component: () => import('@/views/ProductsView.vue'), meta: { title: 'Products' } },
+      { path: 'products/sku-audit', name: 'SkuAudit', component: () => import('@/views/SkuAuditView.vue'), meta: { title: 'SKU Audit' } },
+      { path: 'products/:id', name: 'ProductDetail', component: () => import('@/views/ProductDetailView.vue'), meta: { title: 'Product' } },
+      { path: 'listings', name: 'Listings', component: () => import('@/views/ListingsView.vue'), meta: { title: 'Listings' } },
+      { path: 'orders', name: 'Orders', component: () => import('@/views/OrdersView.vue'), meta: { title: 'Orders' } },
+      { path: 'marketplaces', name: 'Marketplaces', component: () => import('@/views/MarketplacesView.vue'), meta: { title: 'Marketplaces' } },
+      { path: 'sync', name: 'SyncActivity', component: () => import('@/views/SyncActivityView.vue'), meta: { title: 'Sync Activity' } },
+      { path: 'audit', name: 'AuditLogs', component: () => import('@/views/AuditLogsView.vue'), meta: { title: 'Audit Logs' } },
+      { path: 'users', name: 'Users', component: () => import('@/views/UsersView.vue'), meta: { adminOnly: true, title: 'Users' } },
+      { path: 'settings', name: 'Settings', component: () => import('@/views/SettingsView.vue'), meta: { title: 'Settings' } }
     ]
   },
   { path: '/:pathMatch(.*)*', redirect: '/' }
@@ -48,5 +48,15 @@ router.beforeEach(async (to) => {
     return { name: 'Dashboard' }
   }
 })
+
+// Each tab says which page it is. Views with a better name (a product) set
+// document.title themselves once loaded — see setPageTitle.
+router.afterEach((to) => {
+  setPageTitle(to.meta.title)
+})
+
+export function setPageTitle(...parts) {
+  document.title = [...parts.filter(Boolean), 'gearline'].join(' · ')
+}
 
 export default router

@@ -42,6 +42,7 @@ import {
   rescanWindowStartMs,
 } from './order-window.js';
 import { placeHold, reconcileActiveHolds } from '../../services/order-holds.js';
+import { applyMarketplaceStatus } from '../../services/order-status.js';
 import type { ReverbListingDto } from './types.js';
 
 const log = loggerFor('reverb-connector');
@@ -886,9 +887,15 @@ export const reverbConnector: MarketplaceConnector = {
       const batch = await client.getOrders(current, windowStart.toISOString(), page);
       for (const dto of batch) {
         const mapped = toImportedOrder(dto);
-        if (mapped && AWAITING_PAYMENT_STATUSES.has((mapped.marketplaceStatus ?? '').toLowerCase())) {
+        if (!mapped) continue;
+        if (AWAITING_PAYMENT_STATUSES.has((mapped.marketplaceStatus ?? '').toLowerCase())) {
           awaiting.push(mapped.externalOrderId);
         }
+        // Keep imported orders' status in step: shipped, received, cancelled
+        // or refunded on Reverb itself (order-status.ts).
+        await applyMarketplaceStatus('REVERB', mapped.externalOrderId, mapped.marketplaceStatus).catch((err) =>
+          log.warn({ err, externalOrderId: mapped.externalOrderId }, 'Could not update order status'),
+        );
       }
       if (batch.length < PER_PAGE) break;
     }

@@ -809,6 +809,7 @@ async function upsertVariantsFromPayload(
           category: fields.category ?? null,
           weight_kg: fields.weight_kg ?? null,
           special_order_quantity: fields.special_order_quantity ?? null,
+          shopify_product_title: fields.shopify_product_title ?? (productTitle || null),
           variant_options: fields.variant_options ?? toJson([]),
           variant_position: fields.variant_position ?? null,
           variant_image_url: fields.variant_image_url ?? null,
@@ -924,6 +925,7 @@ interface ProductFieldPatch {
   image_urls?: ReturnType<typeof toJson>;
   /** null means "explicitly not special order"; absent leaves the column alone. */
   special_order_quantity?: number | null;
+  shopify_product_title?: string;
   /** V23 — see variant-shape.ts. */
   variant_options?: ReturnType<typeof toJson>;
   variant_position?: number | null;
@@ -949,7 +951,10 @@ function extractVariantFields(
 
   // ── Product level ──────────────────────────────────────────────────────────
 
-  if (productTitle !== '') fields.title = variantTitle(productTitle, variant, titleTemplate);
+  if (productTitle !== '') {
+    fields.title = variantTitle(productTitle, variant, titleTemplate);
+    fields.shopify_product_title = productTitle;
+  }
 
   if ('body_html' in payload) fields.description = str(payload, 'body_html');
 

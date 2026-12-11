@@ -560,6 +560,7 @@ function extractResyncFields(
 
     if (productTitle !== '' || str(variant, 'title') !== '') {
       patch['title'] = variantTitle(productTitle, variant as Record<string, unknown>, titleTemplate);
+      if (productTitle !== '') patch['shopify_product_title'] = productTitle;
     }
   }
 
