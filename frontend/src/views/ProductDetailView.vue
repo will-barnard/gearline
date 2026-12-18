@@ -307,6 +307,14 @@
                         </select>
                       </div>
                       <div>
+                        <label class="text-xs text-gray-500">Accept offers</label>
+                        <select v-model="editOverrides[l.id].reverb_offers_enabled" class="input w-full mt-1 py-1 text-xs">
+                          <option value="">{{ reverbOffersDefaultLabel(l.marketplaceAccountId) }}</option>
+                          <option value="true">Yes</option>
+                          <option value="false">No</option>
+                        </select>
+                      </div>
+                      <div>
                         <label class="text-xs text-gray-500">Product type</label>
                         <ReverbProductTypeSelect
                           v-model="editOverrides[l.id].category_id"
@@ -870,6 +878,14 @@
                       :key="p.id"
                       :value="String(p.id)"
                     >{{ p.name }}</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-400 mb-1">Accept offers</label>
+                  <select v-model="publishForm.reverb_offers_enabled" class="input w-full py-1.5 text-sm">
+                    <option value="">{{ reverbOffersDefaultLabel(publishForm.accountId) }}</option>
+                    <option value="true">Yes</option>
+                    <option value="false">No</option>
                   </select>
                 </div>
                 <div>
@@ -2057,6 +2073,7 @@ function emptyPublishForm() {
     reverb_year: '',
     reverb_finish: '',
     reverb_shipping_profile_name: '',
+    reverb_offers_enabled: '',
     category_id: '',
     ebay_merchant_location_key: '',
     ebay_category_id: '',
@@ -2101,6 +2118,7 @@ const OVERRIDE_FORM_KEYS = {
     reverb_year: 'reverb_year',
     reverb_finish: 'reverb_finish',
     reverb_shipping_profile_name: 'reverb_shipping_profile_name',
+    reverb_offers_enabled: 'reverb_offers_enabled',
     category_id: 'category_id',
     ebay_merchant_location_key: 'ebay_merchant_location_key',
     ebay_category_id: 'ebay_category_id',
@@ -2130,6 +2148,7 @@ function flattenOverrides(listing) {
     reverb_year: o.reverb_year ?? '',
     reverb_finish: o.reverb_finish ?? '',
     reverb_shipping_profile_name: o.reverb_shipping_profile_name ?? '',
+    reverb_offers_enabled: o.reverb_offers_enabled ?? '',
     category_id: o.category_id ?? '',
     ebay_merchant_location_key: o.ebay_merchant_location_key ?? '',
     ebay_category_id: o.ebay_category_id ?? '',
@@ -2216,6 +2235,17 @@ function marketplaceName(type) {
 function gxPriceTooLow(priceOverride) {
   const effective = Number(priceOverride !== '' && priceOverride != null ? priceOverride : product.value?.price)
   return Number.isFinite(effective) && effective <= 25
+}
+
+/**
+ * Label for the blank "Accept offers" option on a Reverb listing: what the
+ * listing gets when it has no override of its own.
+ */
+function reverbOffersDefaultLabel(accountId) {
+  const value = accounts.value.find(a => a.id === accountId)?.reverbOffersEnabled
+  if (value === 'true') return 'Account default (Yes)'
+  if (value === 'false') return 'Account default (No)'
+  return 'Leave as on Reverb'
 }
 
 /** Placeholder text showing the account-level value a blank override falls back to. */

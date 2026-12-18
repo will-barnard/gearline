@@ -265,6 +265,23 @@
                       </span>
                       <span v-else class="text-xs text-gray-600 italic">none</span>
                     </div>
+                    <div class="flex items-center gap-2 pt-1">
+                      <label class="text-xs text-gray-600 shrink-0" :for="`reverb-offers-${account.id}`">Accept offers:</label>
+                      <select
+                        :id="`reverb-offers-${account.id}`"
+                        :value="account.reverbOffersEnabled || ''"
+                        :disabled="savingReverbOffers === account.id"
+                        @change="saveReverbOffers(account, $event.target.value)"
+                        class="input py-0.5 text-xs"
+                      >
+                        <option value="">Leave as on Reverb</option>
+                        <option value="true">Yes, on every listing</option>
+                        <option value="false">No, on every listing</option>
+                      </select>
+                    </div>
+                    <p class="text-xs text-gray-600">
+                      Any listing can override this on its product page.
+                    </p>
                   </div>
                 </template>
 
@@ -1787,6 +1804,26 @@ function seedRowsFromCatalogue() {
     if (known.has(productType.trim().toLowerCase())) continue
     reverbCategoryRows.value.push({ productType, category: '' })
     known.add(productType.trim().toLowerCase())
+  }
+}
+
+/**
+ * Account default for Reverb offers. Blank removes the setting, so gearline
+ * stops sending offers_enabled for listings without their own override. A
+ * change reaches live listings on their next update, not immediately.
+ */
+const savingReverbOffers = ref(null)
+
+async function saveReverbOffers(account, value) {
+  savingReverbOffers.value = account.id
+  try {
+    await api.patch(`/marketplace/accounts/${account.id}/settings`, { reverbOffersEnabled: value })
+    account.reverbOffersEnabled = value || undefined
+  } catch (e) {
+    notify.error(errorMessage(e, 'Could not save the Reverb offers setting'))
+    load()
+  } finally {
+    savingReverbOffers.value = null
   }
 }
 

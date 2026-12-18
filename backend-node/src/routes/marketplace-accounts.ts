@@ -193,6 +193,8 @@ const settingsSchema = z.object({
    */
   reverbCategoryMap: z.record(z.string(), z.string()).nullish(),
   reverbDefaultCategory: z.string().nullish(),
+  /** "true"/"false" sends offers_enabled on every Reverb listing; blank leaves it to Reverb. */
+  reverbOffersEnabled: z.string().nullish(),
   /**
    * Shopify product type -> listing title template, with {product} and
    * {variant} placeholders. Sent whole, like the Reverb category map.
@@ -339,6 +341,7 @@ marketplaceAccountsRouter.patch(
       [body.ebayReturnPolicyId, 'ebay_return_policy_id'],
       [body.ebayPaymentPolicyId, 'ebay_payment_policy_id'],
       [body.reverbDefaultCategory, 'reverb_default_category'],
+      [body.reverbOffersEnabled, 'reverb_offers_enabled'],
       [body.variantTitleTemplate, 'variant_title_template'],
       [body.gxDefaultCategory, 'gx_default_category'],
       [body.gxShippingCost, 'gx_shipping_cost'],

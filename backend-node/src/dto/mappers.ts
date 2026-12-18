@@ -254,6 +254,7 @@ export function toMarketplaceAccountDto(
     // Always an object, never null — the settings form iterates it unguarded.
     reverbCategoryMap: categoryMapSetting(settings),
     reverbDefaultCategory: stringSetting(settings, 'reverb_default_category'),
+    reverbOffersEnabled: stringSetting(settings, 'reverb_offers_enabled'),
     // Always an object, never null — the settings form iterates it unguarded.
     variantTitleTemplates: stringMapSetting(settings, 'variant_title_templates'),
     variantTitleTemplate: stringSetting(settings, 'variant_title_template'),

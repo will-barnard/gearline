@@ -27,7 +27,8 @@ const log = loggerFor('listing-attribute-resolver');
  *   weight_oz_override, strip_links
  *
  * Reverb:
- *   reverb_shipping_profile_name, reverb_model, reverb_year, reverb_finish
+ *   reverb_shipping_profile_name, reverb_model, reverb_year, reverb_finish,
+ *   reverb_offers_enabled
  *
  * eBay:
  *   ebay_fulfillment_policy_id, ebay_return_policy_id, ebay_payment_policy_id,

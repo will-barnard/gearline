@@ -122,6 +122,11 @@ export interface ReverbRequestOptions {
    * (see relist.ts).
    */
   sku?: string;
+  /**
+   * The account's sync_settings, for account-level defaults a listing override
+   * can fall back to (currently only reverb_offers_enabled).
+   */
+  accountSettings?: Record<string, unknown> | null;
 }
 
 /** Reverb refuses to publish a listing with more than this many photos. */
@@ -199,6 +204,24 @@ export function toReverbRequest(
   if (options.publish) {
     listing['publish'] = 'true';
   }
+
+  // ── Offers ─────────────────────────────────────────────────────────────────
+
+  /**
+   * `offers_enabled` — whether buyers can make offers. Listing override
+   * (reverb_offers_enabled) first, then the account default of the same key.
+   *
+   * Neither set → the field is OMITTED, not sent as true. Reverb turns offers
+   * on for a new listing by default, and leaves the current value alone on an
+   * update, so an unset listing keeps whatever was chosen on Reverb itself.
+   * Turning offers back ON therefore needs an explicit "true", not a cleared
+   * override — a cleared override just stops gearline managing the flag.
+   *
+   * This is the buyer "Make an Offer" button only. Reverb's Direct Offers
+   * (seller-sent offers to watchers) are a separate switch and are untouched.
+   */
+  const offersEnabled = resolveOffersEnabled(extra, options.accountSettings);
+  if (offersEnabled !== null) listing['offers_enabled'] = offersEnabled;
 
   // ── Instrument attributes (from extraParams passthrough) ───────────────────
 
@@ -279,6 +302,26 @@ export function toReverbRequest(
   }
 
   return listing;
+}
+
+/**
+ * reverb_offers_enabled as a boolean: listing override, then account setting.
+ * "true"/"false" (any case) or a real boolean; blank or anything else is unset
+ * and returns null, meaning "do not send offers_enabled".
+ */
+export function resolveOffersEnabled(
+  extra: Record<string, unknown>,
+  accountSettings: Record<string, unknown> | null | undefined,
+): boolean | null {
+  for (const source of [extra, accountSettings ?? {}]) {
+    const value = source['reverb_offers_enabled'];
+    if (typeof value === 'boolean') return value;
+    if (value === null || value === undefined) continue;
+    const text = String(value).trim().toLowerCase();
+    if (text === 'true') return true;
+    if (text === 'false') return false;
+  }
+  return null;
 }
 
 /**

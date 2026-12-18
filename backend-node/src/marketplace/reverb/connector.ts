@@ -267,6 +267,7 @@ async function adoptExistingListing(
       toReverbRequest(product, request, {
         conditionUuid: await conditionUuidFor(account, product, request),
         categoryUuid: await categoryUuidFor(account, product, request),
+        accountSettings: account.sync_settings,
         // No publish on an adoption. If the operator had deliberately ended
         // or drafted this listing, silently reviving it is not our call.
         // No photos either: the listing already has its own, and Reverb adds
@@ -474,6 +475,7 @@ export const reverbConnector: MarketplaceConnector = {
       body = toReverbRequest(product, request, {
         conditionUuid: await conditionUuidFor(current, product, request),
         categoryUuid: await categoryUuidFor(current, product, request),
+        accountSettings: current.sync_settings,
         publish: shouldPublishImmediately(current),
         sku,
       });
@@ -577,6 +579,7 @@ export const reverbConnector: MarketplaceConnector = {
       body = toReverbRequest(product, request, {
         conditionUuid: await conditionUuidFor(current, product, request),
         categoryUuid: await categoryUuidFor(current, product, request),
+        accountSettings: current.sync_settings,
         includePhotos: false,
       });
     } catch (err) {
